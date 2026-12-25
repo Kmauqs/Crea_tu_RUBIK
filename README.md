@@ -34,6 +34,8 @@ Este proyecto no requiere dependencias externas, servidores backend ni procesos 
 3. En **Source**, selecciona la rama `main` y la carpeta `/ (root)`, y haz clic en **Save**.
 4. En unos segundos la aplicación estará disponible en línea mediante tu URL de GitHub Pages.
 
+**Accede a la página desplegada aquí:** [https://kmauqs.github.io/Crea_tu_RUBIK/](https://kmauqs.github.io/Crea_tu_RUBIK/)
+
 ## 📄 Licencia
 
 Proyecto creado para uso libre y comunitario.
