@@ -310,12 +310,13 @@
 </main>
 
 <!-- PANTALLA DE TERMINAR (COLOCACIÓN DE FICHAS Y SOLUCIONADOR) -->
+<!-- PANTALLA DE TERMINAR / ARMADO -->
 <div class="overlay" id="finishOverlay">
   <div class="overlay-header">
     <div>
       <strong style="font-size:1.1rem; color:var(--accent-2);">🧩 Modo de Armado y Solución</strong>
       <div style="font-size:0.82rem; color:var(--muted);">
-        Selecciona una ficha de la bandeja inferior, gírala si es necesario y colócala en la casilla donde está en tu cubo mezclado.
+        Selecciona una ficha de la bandeja, gírala si es necesario y colócala en la casilla donde está en tu cubo mezclado.
       </div>
     </div>
     <div class="toolbar">
@@ -328,3 +329,886 @@
 
   <div class="setup-layout">
     <div class="group">
+      <h3>1. Tablero del Cubo Mezclado (Toca una casilla)</h3>
+      <div id="faceSelector" style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px;"></div>
+      <div style="display:flex; justify-content:center;">
+        <canvas id="setupCanvas" width="340" height="340"></canvas>
+      </div>
+    </div>
+
+    <div class="group">
+      <h3>2. Bandeja de Todas tus Fichas</h3>
+      <div class="tray" id="tileTray"></div>
+
+      <div class="move-box" id="solverPanel" style="display:none;">
+        <div>Movimiento sugerido (<span id="stepCounter">0/0</span>):</div>
+        <div class="move-badge" id="currentMoveText">Listo</div>
+        <div id="moveExplanation" style="font-size:0.85rem; color:var(--muted); margin-bottom:8px;"></div>
+        <div style="display:flex; justify-content:center; gap:10px;">
+          <button id="btnPrevStep">⏮️ Anterior</button>
+          <button class="primary" id="btnNextStep">Siguiente Paso ⏭️</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const FACES = ['U', 'D', 'F', 'B', 'L', 'R'];
+const FACE_NAMES = {
+  U: 'Arriba (Groenlandia)',
+  D: 'Abajo (Antártida)',
+  F: 'Frente (América)',
+  B: 'Atrás (Asia)',
+  L: 'Izquierda (Pacífico)',
+  R: 'Derecha (África/Europa)'
+};
+
+const PALETTE_COLORS = [
+  { name: 'Océano', hex: '#1d70b8' },
+  { name: 'Costa', hex: '#38bdf8' },
+  { name: 'Pasto/Selva', hex: '#2e8b57' },
+  { name: 'Bosque', hex: '#1b5e20' },
+  { name: 'Desierto', hex: '#e6c280' },
+  { name: 'Montaña', hex: '#a67c52' },
+  { name: 'Nieve/Hielo', hex: '#f8fafc' },
+  { name: 'Negro', hex: '#0f172a' }
+];
+
+let state = {
+  N: 4,
+  P: 12,
+  activeColor: '#2e8b57',
+  viewMode: '3D',
+  zoom: 1,
+  rotX: -0.45,
+  rotY: 0.65,
+  faces: {},
+  moveHistory: []
+};
+
+function createEmptyGrid(N, P, color = '#1d70b8') {
+  const faces = {};
+  for (const f of FACES) {
+    faces[f] = Array.from({ length: N * N }, () =>
+      Array.from({ length: P * P }, () => color)
+    );
+  }
+  return faces;
+}
+
+function generateWorldMap(N, P) {
+  const faces = createEmptyGrid(N, P, '#1d70b8');
+
+  function paintBlob(face, cx, cy, rx, ry, color) {
+    const total = N * P;
+    for (let y = 0; y < total; y++) {
+      for (let x = 0; x < total; x++) {
+        const nx = (x + 0.5) / total;
+        const ny = (y + 0.5) / total;
+        const dx = (nx - cx) / rx;
+        const dy = (ny - cy) / ry;
+        const noise = Math.sin(nx * 29 + cy * 11) * 0.12 + Math.cos(ny * 31 + cx * 7) * 0.12;
+        if (dx * dx + dy * dy <= 1 + noise) {
+          const tr = Math.floor(y / P);
+          const tc = Math.floor(x / P);
+          const pr = y % P;
+          const pc = x % P;
+          faces[face][tr * N + tc][pr * P + pc] = color;
+        }
+      }
+    }
+  }
+
+  paintBlob('U', 0.5, 0.5, 0.34, 0.28, '#f8fafc');
+  paintBlob('U', 0.32, 0.68, 0.14, 0.18, '#f8fafc');
+  paintBlob('U', 0.32, 0.68, 0.08, 0.11, '#cbd5e1');
+
+  paintBlob('D', 0.5, 0.5, 0.42, 0.38, '#f8fafc');
+  paintBlob('D', 0.25, 0.3, 0.12, 0.08, '#f8fafc');
+
+  paintBlob('F', 0.35, 0.26, 0.22, 0.16, '#2e8b57');
+  paintBlob('F', 0.32, 0.14, 0.16, 0.07, '#f8fafc');
+  paintBlob('F', 0.36, 0.28, 0.09, 0.07, '#e6c280');
+  paintBlob('F', 0.43, 0.44, 0.05, 0.08, '#2e8b57');
+  paintBlob('F', 0.53, 0.45, 0.04, 0.02, '#2e8b57');
+  paintBlob('F', 0.58, 0.48, 0.025, 0.015, '#2e8b57');
+  paintBlob('F', 0.55, 0.70, 0.16, 0.22, '#2e8b57');
+  paintBlob('F', 0.53, 0.67, 0.09, 0.10, '#1b5e20');
+  paintBlob('F', 0.48, 0.76, 0.03, 0.12, '#e6c280');
+
+  paintBlob('R', 0.48, 0.22, 0.20, 0.11, '#2e8b57');
+  paintBlob('R', 0.34, 0.19, 0.035, 0.05, '#2e8b57');
+  paintBlob('R', 0.29, 0.20, 0.02, 0.03, '#2e8b57');
+  paintBlob('R', 0.49, 0.30, 0.022, 0.055, '#2e8b57');
+  paintBlob('R', 0.48, 0.35, 0.015, 0.015, '#e6c280');
+  paintBlob('R', 0.52, 0.58, 0.21, 0.24, '#2e8b57');
+  paintBlob('R', 0.50, 0.47, 0.17, 0.09, '#e6c280');
+  paintBlob('R', 0.73, 0.73, 0.03, 0.07, '#2e8b57');
+
+  paintBlob('B', 0.46, 0.30, 0.28, 0.18, '#2e8b57');
+  paintBlob('B', 0.45, 0.28, 0.14, 0.07, '#e6c280');
+  paintBlob('B', 0.25, 0.36, 0.07, 0.08, '#e6c280');
+  paintBlob('B', 0.76, 0.32, 0.025, 0.07, '#2e8b57');
+  paintBlob('B', 0.62, 0.54, 0.11, 0.04, '#2e8b57');
+  paintBlob('B', 0.68, 0.76, 0.15, 0.11, '#2e8b57');
+  paintBlob('B', 0.68, 0.76, 0.09, 0.06, '#e6c280');
+  paintBlob('B', 0.86, 0.85, 0.025, 0.05, '#2e8b57');
+
+  paintBlob('L', 0.45, 0.42, 0.02, 0.02, '#2e8b57');
+  paintBlob('L', 0.62, 0.65, 0.02, 0.02, '#2e8b57');
+
+  return faces;
+}
+
+function saveToLocalStorage() {
+  try {
+    localStorage.setItem('rubik_pixel_studio_v1', JSON.stringify(state));
+  } catch (e) {}
+}
+
+function loadFromLocalStorage() {
+  try {
+    const raw = localStorage.getItem('rubik_pixel_studio_v1');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.faces && parsed.N) {
+        state = parsed;
+        return true;
+      }
+    }
+  } catch (e) {}
+  return false;
+}
+
+if (!loadFromLocalStorage()) {
+  state.faces = generateWorldMap(4, 12);
+  saveToLocalStorage();
+}
+
+const mainCanvas = document.getElementById('mainCanvas');
+const ctx = mainCanvas.getContext('2d');
+const cubeSizeInput = document.getElementById('cubeSize');
+const pixelResInput = document.getElementById('pixelRes');
+const lockNotice = document.getElementById('lockNotice');
+const zoomRange = document.getElementById('zoomRange');
+
+function syncInputs() {
+  cubeSizeInput.value = state.N;
+  if (state.N >= 6) {
+    state.P = 5;
+    pixelResInput.value = 5;
+    pixelResInput.max = 5;
+    pixelResInput.disabled = true;
+    lockNotice.style.display = 'block';
+  } else {
+    pixelResInput.max = 20;
+    pixelResInput.disabled = false;
+    pixelResInput.value = state.P;
+    lockNotice.style.display = 'none';
+  }
+  zoomRange.value = state.zoom;
+}
+syncInputs();
+
+const paletteEl = document.getElementById('palette');
+function renderPalette() {
+  paletteEl.innerHTML = '';
+  PALETTE_COLORS.forEach(c => {
+    const div = document.createElement('div');
+    div.className = 'swatch' + (state.activeColor === c.hex ? ' active' : '');
+    div.style.background = c.hex;
+    div.title = c.name;
+    div.onclick = () => {
+      state.activeColor = c.hex;
+      document.getElementById('customColor').value = c.hex;
+      renderPalette();
+    };
+    paletteEl.appendChild(div);
+  });
+}
+renderPalette();
+
+document.getElementById('customColor').oninput = (e) => {
+  state.activeColor = e.target.value;
+  renderPalette();
+};
+
+cubeSizeInput.onchange = () => {
+  let n = Math.max(2, Math.min(40, parseInt(cubeSizeInput.value) || 4));
+  state.N = n;
+  if (n >= 6) state.P = 5;
+  state.faces = generateWorldMap(state.N, state.P);
+  state.moveHistory = [];
+  syncInputs();
+  saveToLocalStorage();
+  draw();
+};
+
+pixelResInput.onchange = () => {
+  if (state.N >= 6) return;
+  let p = Math.max(2, Math.min(20, parseInt(pixelResInput.value) || 10));
+  state.P = p;
+  state.faces = generateWorldMap(state.N, state.P);
+  state.moveHistory = [];
+  syncInputs();
+  saveToLocalStorage();
+  draw();
+};
+
+zoomRange.oninput = () => {
+  state.zoom = parseFloat(zoomRange.value);
+  draw();
+};
+
+document.getElementById('btnResetView').onclick = () => {
+  state.zoom = 1;
+  state.rotX = -0.45;
+  state.rotY = 0.65;
+  zoomRange.value = 1;
+  draw();
+};
+
+document.getElementById('btnWorldMap').onclick = () => {
+  state.faces = generateWorldMap(state.N, state.P);
+  state.moveHistory = [];
+  saveToLocalStorage();
+  draw();
+};
+
+document.getElementById('btnClearAll').onclick = () => {
+  state.faces = createEmptyGrid(state.N, state.P, '#1d70b8');
+  state.moveHistory = [];
+  saveToLocalStorage();
+  draw();
+};
+
+document.getElementById('tab3D').onclick = () => {
+  state.viewMode = '3D';
+  document.getElementById('tab3D').classList.add('primary');
+  document.getElementById('tabNet').classList.remove('primary');
+  draw();
+};
+
+document.getElementById('tabNet').onclick = () => {
+  state.viewMode = 'NET';
+  document.getElementById('tabNet').classList.add('primary');
+  document.getElementById('tab3D').classList.remove('primary');
+  draw();
+};
+
+function rotateMatrixCW(arr, N) {
+  const res = new Array(N * N);
+  for (let r = 0; r < N; r++) {
+    for (let c = 0; c < N; c++) {
+      res[c * N + (N - 1 - r)] = arr[r * N + c];
+    }
+  }
+  return res;
+}
+
+function rotateTilePixelsCW(tile, P) {
+  const res = new Array(P * P);
+  for (let r = 0; r < P; r++) {
+    for (let c = 0; c < P; c++) {
+      res[c * P + (P - 1 - r)] = tile[r * P + c];
+    }
+  }
+  return res;
+}
+
+function rotateLayer(face, times = 1, record = true) {
+  const N = state.N;
+  const P = state.P;
+  for (let t = 0; t < times; t++) {
+    state.faces[face] = rotateMatrixCW(state.faces[face], N).map(tile => rotateTilePixelsCW(tile, P));
+    const idxTop = Array.from({ length: N }, (_, i) => i);
+    const idxBot = Array.from({ length: N }, (_, i) => (N - 1) * N + i);
+    const idxLeft = Array.from({ length: N }, (_, i) => i * N);
+    const idxRight = Array.from({ length: N }, (_, i) => i * N + (N - 1));
+
+    const cycle = (strips) => {
+      const saved = strips[0].idx.map(idx => state.faces[strips[0].f][idx]);
+      for (let s = 0; s < 3; s++) {
+        for (let k = 0; k < N; k++) {
+          state.faces[strips[s].f][strips[s].idx[k]] = state.faces[strips[s + 1].f][strips[s + 1].idx[k]];
+        }
+      }
+      for (let k = 0; k < N; k++) {
+        state.faces[strips[3].f][strips[3].idx[k]] = saved[k];
+      }
+    };
+
+    if (face === 'U') {
+      cycle([
+        { f: 'F', idx: idxTop },
+        { f: 'R', idx: idxTop },
+        { f: 'B', idx: idxTop },
+        { f: 'L', idx: idxTop }
+      ]);
+    } else if (face === 'D') {
+      cycle([
+        { f: 'F', idx: idxBot },
+        { f: 'L', idx: idxBot },
+        { f: 'B', idx: idxBot },
+        { f: 'R', idx: idxBot }
+      ]);
+    } else if (face === 'F') {
+      cycle([
+        { f: 'U', idx: idxBot },
+        { f: 'L', idx: [...idxRight].reverse() },
+        { f: 'D', idx: [...idxTop].reverse() },
+        { f: 'R', idx: idxLeft }
+      ]);
+    } else if (face === 'B') {
+      cycle([
+        { f: 'U', idx: [...idxTop].reverse() },
+        { f: 'R', idx: [...idxRight].reverse() },
+        { f: 'D', idx: idxBot },
+        { f: 'L', idx: idxLeft }
+      ]);
+    } else if (face === 'R') {
+      cycle([
+        { f: 'U', idx: [...idxRight].reverse() },
+        { f: 'F', idx: [...idxRight].reverse() },
+        { f: 'D', idx: [...idxRight].reverse() },
+        { f: 'B', idx: idxLeft }
+      ]);
+    } else if (face === 'L') {
+      cycle([
+        { f: 'U', idx: idxLeft },
+        { f: 'B', idx: [...idxRight].reverse() },
+        { f: 'D', idx: idxLeft },
+        { f: 'F', idx: idxLeft }
+      ]);
+    }
+    if (record) state.moveHistory.push(face);
+  }
+  saveToLocalStorage();
+  draw();
+}
+
+document.getElementById('btnQuickScramble').onclick = () => {
+  for (let i = 0; i < 12; i++) {
+    const f = FACES[Math.floor(Math.random() * FACES.length)];
+    rotateLayer(f, 1, true);
+  }
+};
+
+let projectedPolys = [];
+let lastSelectedTile = { face: 'F', tileIdx: 0 };
+
+function project3D(x, y, z) {
+  const cosY = Math.cos(state.rotY), sinY = Math.sin(state.rotY);
+  const cosX = Math.cos(state.rotX), sinX = Math.sin(state.rotX);
+  let x1 = x * cosY - z * sinY;
+  let z1 = x * sinY + z * cosY;
+  let y2 = y * cosX - z1 * sinX;
+  let z2 = y * sinX + z1 * cosX;
+  const scale = 175 * state.zoom;
+  return {
+    x: mainCanvas.width / 2 + x1 * scale,
+    y: mainCanvas.height / 2 + y2 * scale,
+    z: z2
+  };
+}
+
+function faceTo3D(face, u, v) {
+  switch (face) {
+    case 'F': return [u, v, 1];
+    case 'B': return [-u, v, -1];
+    case 'U': return [u, -1, v];
+    case 'D': return [u, 1, -v];
+    case 'R': return [1, v, -u];
+    case 'L': return [-1, v, u];
+  }
+}
+
+function draw() {
+  ctx.clearRect(0, 0, mainCanvas.width, mainCanvas.height);
+  projectedPolys = [];
+  const N = state.N;
+  const P = state.P;
+
+  if (state.viewMode === '3D') {
+    const faceOrder = FACES.map(f => {
+      const c = faceTo3D(f, 0, 0);
+      return { f, z: project3D(c[0], c[1], c[2]).z };
+    }).sort((a, b) => a.z - b.z);
+
+    for (const item of faceOrder) {
+      if (item.z < -0.15) continue;
+      const f = item.f;
+      for (let tr = 0; tr < N; tr++) {
+        for (let tc = 0; tc < N; tc++) {
+          const tileIdx = tr * N + tc;
+          const u0 = -1 + (2 * tc) / N;
+          const u1 = -1 + (2 * (tc + 1)) / N;
+          const v0 = -1 + (2 * tr) / N;
+          const v1 = -1 + (2 * (tr + 1)) / N;
+
+          const stepP = N > 12 ? P : 1;
+          for (let pr = 0; pr < P; pr += stepP) {
+            for (let pc = 0; pc < P; pc += stepP) {
+              const pu0 = u0 + ((u1 - u0) * pc) / P;
+              const pu1 = u0 + ((u1 - u0) * Math.min(P, pc + stepP)) / P;
+              const pv0 = v0 + ((v1 - v0) * pr) / P;
+              const pv1 = v0 + ((v1 - v0) * Math.min(P, pr + stepP)) / P;
+
+              const p00 = project3D(...faceTo3D(f, pu0, pv0));
+              const p10 = project3D(...faceTo3D(f, pu1, pv0));
+              const p11 = project3D(...faceTo3D(f, pu1, pv1));
+              const p01 = project3D(...faceTo3D(f, pu0, pv1));
+
+              ctx.beginPath();
+              ctx.moveTo(p00.x, p00.y);
+              ctx.lineTo(p10.x, p10.y);
+              ctx.lineTo(p11.x, p11.y);
+              ctx.lineTo(p01.x, p01.y);
+              ctx.closePath();
+              ctx.fillStyle = state.faces[f][tileIdx][pr * P + pc];
+              ctx.fill();
+
+              if (state.zoom >= 1.8 && N <= 8) {
+                ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+                ctx.lineWidth = 0.5;
+                ctx.stroke();
+              }
+
+              projectedPolys.push({
+                pts: [p00, p10, p11, p01],
+                face: f,
+                tileIdx,
+                pixIdx: pr * P + pc
+              });
+            }
+          }
+
+          const b00 = project3D(...faceTo3D(f, u0, v0));
+          const b10 = project3D(...faceTo3D(f, u1, v0));
+          const b11 = project3D(...faceTo3D(f, u1, v1));
+          const b01 = project3D(...faceTo3D(f, u0, v1));
+          ctx.beginPath();
+          ctx.moveTo(b00.x, b00.y);
+          ctx.lineTo(b10.x, b10.y);
+          ctx.lineTo(b11.x, b11.y);
+          ctx.lineTo(b01.x, b01.y);
+          ctx.closePath();
+          ctx.strokeStyle = '#020617';
+          ctx.lineWidth = Math.max(1.5, 4.2 - N * 0.12);
+          ctx.stroke();
+        }
+      }
+    }
+  } else {
+    const layout = {
+      U: [1, 0],
+      L: [0, 1],
+      F: [1, 1],
+      R: [2, 1],
+      B: [3, 1],
+      D: [1, 2]
+    };
+    const faceSize = 125 * state.zoom;
+    const startX = (mainCanvas.width - faceSize * 4) / 2;
+    const startY = (mainCanvas.height - faceSize * 3) / 2;
+
+    for (const f of FACES) {
+      const [gx, gy] = layout[f];
+      const fx = startX + gx * faceSize;
+      const fy = startY + gy * faceSize;
+      const tileSize = faceSize / N;
+      const pixSize = tileSize / P;
+
+      for (let tr = 0; tr < N; tr++) {
+        for (let tc = 0; tc < N; tc++) {
+          const tileIdx = tr * N + tc;
+          const tx = fx + tc * tileSize;
+          const ty = fy + tr * tileSize;
+          for (let pr = 0; pr < P; pr++) {
+            for (let pc = 0; pc < P; pc++) {
+              const px = tx + pc * pixSize;
+              const py = ty + pr * pixSize;
+              ctx.fillStyle = state.faces[f][tileIdx][pr * P + pc];
+              ctx.fillRect(px, py, pixSize + 0.4, pixSize + 0.4);
+              projectedPolys.push({
+                pts: [
+                  { x: px, y: py },
+                  { x: px + pixSize, y: py },
+                  { x: px + pixSize, y: py + pixSize },
+                  { x: px, y: py + pixSize }
+                ],
+                face: f,
+                tileIdx,
+                pixIdx: pr * P + pc
+              });
+            }
+          }
+          ctx.strokeStyle = '#020617';
+          ctx.lineWidth = Math.max(1.5, 3.5 - N * 0.1);
+          ctx.strokeRect(tx, ty, tileSize, tileSize);
+        }
+      }
+    }
+  }
+}
+
+function pointInPoly(x, y, pts) {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const xi = pts[i].x, yi = pts[i].y;
+    const xj = pts[j].x, yj = pts[j].y;
+    const intersect = ((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi + 1e-9) + xi);
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+let isDragging = false;
+let dragMode = null;
+let lastMouse = { x: 0, y: 0 };
+
+function tryPaintAt(x, y) {
+  for (let i = projectedPolys.length - 1; i >= 0; i--) {
+    const poly = projectedPolys[i];
+    if (pointInPoly(x, y, poly.pts)) {
+      state.faces[poly.face][poly.tileIdx][poly.pixIdx] = state.activeColor;
+      lastSelectedTile = { face: poly.face, tileIdx: poly.tileIdx };
+      saveToLocalStorage();
+      draw();
+      return true;
+    }
+  }
+  return false;
+}
+
+mainCanvas.addEventListener('pointerdown', (e) => {
+  const rect = mainCanvas.getBoundingClientRect();
+  const x = (e.clientX - rect.left) * (mainCanvas.width / rect.width);
+  const y = (e.clientY - rect.top) * (mainCanvas.height / rect.height);
+  isDragging = true;
+  lastMouse = { x: e.clientX, y: e.clientY };
+  dragMode = tryPaintAt(x, y) ? 'paint' : 'orbit';
+});
+
+mainCanvas.addEventListener('pointermove', (e) => {
+  if (!isDragging) return;
+  const rect = mainCanvas.getBoundingClientRect();
+  const x = (e.clientX - rect.left) * (mainCanvas.width / rect.width);
+  const y = (e.clientY - rect.top) * (mainCanvas.height / rect.height);
+  if (dragMode === 'paint') {
+    tryPaintAt(x, y);
+  } else if (dragMode === 'orbit' && state.viewMode === '3D') {
+    state.rotY += (e.clientX - lastMouse.x) * 0.012;
+    state.rotX += (e.clientY - lastMouse.y) * 0.012;
+    lastMouse = { x: e.clientX, y: e.clientY };
+    draw();
+  }
+});
+
+window.addEventListener('pointerup', () => {
+  isDragging = false;
+  dragMode = null;
+});
+
+document.getElementById('btnFillTile').onclick = () => {
+  const { face, tileIdx } = lastSelectedTile;
+  state.faces[face][tileIdx].fill(state.activeColor);
+  saveToLocalStorage();
+  draw();
+};
+
+document.getElementById('btnSaveFile').onclick = () => {
+  const blob = new Blob([JSON.stringify(state)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `cubo-rubik-mapa-${state.N}x${state.N}.json`;
+  a.click();
+};
+
+document.getElementById('btnLoadFile').onclick = () => {
+  document.getElementById('fileInput').click();
+};
+
+document.getElementById('fileInput').onchange = (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    try {
+      const loaded = JSON.parse(ev.target.result);
+      if (loaded && loaded.faces && loaded.N) {
+        state = loaded;
+        syncInputs();
+        saveToLocalStorage();
+        draw();
+      }
+    } catch (err) {
+      alert('Archivo no válido.');
+    }
+  };
+  reader.readAsText(file);
+};
+
+// LÓGICA DE PANTALLA TERMINAR
+const finishOverlay = document.getElementById('finishOverlay');
+const setupCanvas = document.getElementById('setupCanvas');
+const sctx = setupCanvas.getContext('2d');
+const tileTray = document.getElementById('tileTray');
+let setupFace = 'F';
+let allTilesPool = [];
+let placedGrid = {};
+let selectedPoolId = null;
+let selectedRotation = 0;
+let solveSteps = [];
+let currentStepIdx = 0;
+
+function getRotatedPixels(pixels, P, rot) {
+  let res = [...pixels];
+  for (let r = 0; r < (rot % 4); r++) {
+    res = rotateTilePixelsCW(res, P);
+  }
+  return res;
+}
+
+function renderTileToCanvas(pixels, P, size) {
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const cx = c.getContext('2d');
+  const ps = size / P;
+  for (let r = 0; r < P; r++) {
+    for (let col = 0; col < P; col++) {
+      cx.fillStyle = pixels[r * P + col];
+      cx.fillRect(col * ps, r * ps, ps + 0.5, ps + 0.5);
+    }
+  }
+  return c;
+}
+
+document.getElementById('btnFinish').onclick = () => {
+  const N = state.N;
+  allTilesPool = [];
+  placedGrid = {};
+  for (const f of FACES) {
+    placedGrid[f] = new Array(N * N).fill(null);
+    for (let i = 0; i < N * N; i++) {
+      allTilesPool.push({
+        id: `${f}_${i}`,
+        origFace: f,
+        origIdx: i,
+        pixels: [...state.faces[f][i]],
+        used: false
+      });
+    }
+  }
+  selectedPoolId = allTilesPool[0] ? allTilesPool[0].id : null;
+  selectedRotation = 0;
+  document.getElementById('rotLabel').textContent = '0°';
+  document.getElementById('solverPanel').style.display = 'none';
+  finishOverlay.classList.add('open');
+  renderFaceSelector();
+  renderTray();
+  drawSetupBoard();
+};
+
+document.getElementById('btnBackToEdit').onclick = () => {
+  finishOverlay.classList.remove('open');
+};
+
+function renderFaceSelector() {
+  const el = document.getElementById('faceSelector');
+  el.innerHTML = '';
+  for (const f of FACES) {
+    const b = document.createElement('button');
+    b.textContent = FACE_NAMES[f];
+    if (setupFace === f) b.classList.add('primary');
+    b.onclick = () => {
+      setupFace = f;
+      renderFaceSelector();
+      drawSetupBoard();
+    };
+    el.appendChild(b);
+  }
+}
+
+function renderTray() {
+  tileTray.innerHTML = '';
+  allTilesPool.forEach(item => {
+    const div = document.createElement('div');
+    div.className = 'tray-item' + (item.id === selectedPoolId ? ' selected' : '') + (item.used ? ' used' : '');
+    const rotPix = item.id === selectedPoolId ? getRotatedPixels(item.pixels, state.P, selectedRotation) : item.pixels;
+    div.appendChild(renderTileToCanvas(rotPix, state.P, 46));
+    div.onclick = () => {
+      selectedPoolId = item.id;
+      selectedRotation = 0;
+      document.getElementById('rotLabel').textContent = '0°';
+      renderTray();
+    };
+    tileTray.appendChild(div);
+  });
+}
+
+document.getElementById('btnRotateSelected').onclick = () => {
+  selectedRotation = (selectedRotation + 1) % 4;
+  document.getElementById('rotLabel').textContent = `${selectedRotation * 90}°`;
+  renderTray();
+};
+
+function drawSetupBoard() {
+  const N = state.N;
+  const P = state.P;
+  sctx.clearRect(0, 0, setupCanvas.width, setupCanvas.height);
+  const pad = 20;
+  const boardSize = setupCanvas.width - pad * 2;
+  const cell = boardSize / N;
+
+  for (let r = 0; r < N; r++) {
+    for (let c = 0; c < N; c++) {
+      const idx = r * N + c;
+      const x = pad + c * cell;
+      const y = pad + r * cell;
+      const placed = placedGrid[setupFace][idx];
+
+      if (placed) {
+        const ps = cell / P;
+        for (let pr = 0; pr < P; pr++) {
+          for (let pc = 0; pc < P; pc++) {
+            sctx.fillStyle = placed.pixels[pr * P + pc];
+            sctx.fillRect(x + pc * ps, y + pr * ps, ps + 0.5, ps + 0.5);
+          }
+        }
+      } else {
+        sctx.fillStyle = '#1e293b';
+        sctx.fillRect(x, y, cell, cell);
+        sctx.fillStyle = '#64748b';
+        sctx.font = '12px sans-serif';
+        sctx.fillText('Vacío', x + cell * 0.25, y + cell * 0.55);
+      }
+      sctx.strokeStyle = '#020617';
+      sctx.lineWidth = 3;
+      sctx.strokeRect(x, y, cell, cell);
+    }
+  }
+}
+
+setupCanvas.addEventListener('click', (e) => {
+  const rect = setupCanvas.getBoundingClientRect();
+  const x = (e.clientX - rect.left) * (setupCanvas.width / rect.width);
+  const y = (e.clientY - rect.top) * (setupCanvas.height / rect.height);
+  const pad = 20;
+  const cell = (setupCanvas.width - pad * 2) / state.N;
+  const c = Math.floor((x - pad) / cell);
+  const r = Math.floor((y - pad) / cell);
+  if (r < 0 || r >= state.N || c < 0 || c >= state.N) return;
+  const idx = r * state.N + c;
+
+  const existing = placedGrid[setupFace][idx];
+  if (existing && !selectedPoolId) {
+    existing.rotation = (existing.rotation + 1) % 4;
+    existing.pixels = getRotatedPixels(existing.rawPixels, state.P, existing.rotation);
+    drawSetupBoard();
+    return;
+  }
+
+  if (existing) {
+    const oldItem = allTilesPool.find(t => t.id === existing.poolId);
+    if (oldItem) oldItem.used = false;
+  }
+
+  const chosen = allTilesPool.find(t => t.id === selectedPoolId && !t.used);
+  if (!chosen) return;
+
+  chosen.used = true;
+  placedGrid[setupFace][idx] = {
+    poolId: chosen.id,
+    origFace: chosen.origFace,
+    origIdx: chosen.origIdx,
+    rawPixels: [...chosen.pixels],
+    rotation: selectedRotation,
+    pixels: getRotatedPixels(chosen.pixels, state.P, selectedRotation)
+  };
+
+  const nextFree = allTilesPool.find(t => !t.used);
+  selectedPoolId = nextFree ? nextFree.id : null;
+  selectedRotation = 0;
+  document.getElementById('rotLabel').textContent = '0°';
+  renderTray();
+  drawSetupBoard();
+});
+
+document.getElementById('btnAutoFillScramble').onclick = () => {
+  const N = state.N;
+  for (const f of FACES) {
+    for (let i = 0; i < N * N; i++) {
+      const item = allTilesPool.find(t => t.origFace === f && t.origIdx === i);
+      if (item) {
+        item.used = true;
+        placedGrid[f][i] = {
+          poolId: item.id,
+          origFace: f,
+          origIdx: i,
+          rawPixels: [...item.pixels],
+          rotation: 0,
+          pixels: [...item.pixels]
+        };
+      }
+    }
+  }
+  selectedPoolId = null;
+  renderTray();
+  drawSetupBoard();
+};
+
+document.getElementById('btnStartSolve').onclick = () => {
+  const inverseMove = {
+    U: { code: "U'", desc: "Gira la cara SUPERIOR (Groenlandia) 90° en sentido antihorario." },
+    D: { code: "D'", desc: "Gira la cara INFERIOR (Antártida) 90° en sentido antihorario." },
+    F: { code: "F'", desc: "Gira la cara FRONTAL (América) 90° en sentido antihorario." },
+    B: { code: "B'", desc: "Gira la cara TRASERA (Asia) 90° en sentido antihorario." },
+    R: { code: "R'", desc: "Gira la cara DERECHA (África/Europa) 90° en sentido antihorario." },
+    L: { code: "L'", desc: "Gira la cara IZQUIERDA (Pacífico) 90° en sentido antihorario." }
+  };
+
+  if (state.moveHistory.length > 0) {
+    solveSteps = [...state.moveHistory].reverse().map(m => inverseMove[m]);
+  } else {
+    solveSteps = [
+      { code: "Paso 1: Centros", desc: "Agrupa los centros de Antártida (abajo) y Groenlandia (arriba)." },
+      { code: "Paso 2: Continentes", desc: "Arma los centros laterales: América al frente, Asia atrás, África a la derecha y Pacífico a la izquierda." },
+      { code: "Paso 3: Aristas", desc: "Empareja las costas y bordes de cada continente sin desarmar los centros." },
+      { code: "Paso 4: 3×3 Final", desc: "Resuelve las esquinas y capas exteriores como un 3×3 tradicional." }
+    ];
+  }
+
+  currentStepIdx = 0;
+  document.getElementById('solverPanel').style.display = 'block';
+  updateSolverUI();
+};
+
+function updateSolverUI() {
+  const total = solveSteps.length;
+  const step = solveSteps[currentStepIdx];
+  document.getElementById('stepCounter').textContent = `${currentStepIdx + 1}/${total}`;
+  document.getElementById('currentMoveText').textContent = step ? step.code : '¡Armado!';
+  document.getElementById('moveExplanation').textContent = step ? step.desc : '';
+}
+
+document.getElementById('btnNextStep').onclick = () => {
+  if (currentStepIdx < solveSteps.length - 1) {
+    currentStepIdx++;
+    updateSolverUI();
+  }
+};
+
+document.getElementById('btnPrevStep').onclick = () => {
+  if (currentStepIdx > 0) {
+    currentStepIdx--;
+    updateSolverUI();
+  }
+};
+
+draw();
+</script>
+</body>
+</html>
