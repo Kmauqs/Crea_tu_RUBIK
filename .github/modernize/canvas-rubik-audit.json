@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "language": "auto",
+  "source": "index.html",
+  "goal": "Audit index.html against README.md and SPEC.md",
+  "upgradeTarget": "",
+  "planName": "rubik-audit",
+  "delegate": "local",
+  "steps": {
+    "assess": {
+      "status": "pending",
+      "updatedAt": null
+    },
+    "plan": {
+      "status": "pending",
+      "updatedAt": null
+    },
+    "execute": {
+      "status": "pending",
+      "updatedAt": null
+    }
+  },
+  "updatedAt": "2026-12-25T21:57:34.402Z"
+}
