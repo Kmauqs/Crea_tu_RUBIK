@@ -208,17 +208,62 @@
     @media (max-width: 900px) {
       .setup-layout { grid-template-columns: 1fr; }
     }
-    .tray {
+    .assembly-layout {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));
+      grid-template-columns: minmax(220px, 1fr) minmax(220px, 1fr) minmax(260px, 1.2fr);
+      gap: 14px;
+      margin-top: 12px;
+      align-items: start;
+    }
+    .assembly-layout > .group { min-width: 0; }
+    .assembly-canvas-wrap {
+      display: flex;
+      justify-content: center;
+      width: 100%;
+    }
+    .assembly-canvas {
+      width: min(100%, 480px);
+      height: auto;
+    }
+    .tray-spacer { position: relative; width: 100%; }
+    .tray-items {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      display: grid;
       gap: 8px;
-      max-height: 360px;
-      overflow-y: auto;
       padding: 8px;
+      align-content: start;
+    }
+    .tray-item {
+      height: 60px;
+      min-width: 0;
+      overflow: hidden;
+      font-size: 0.62rem;
+    }
+    .tray-item canvas { width: 38px; height: 38px; }
+    .tray-item.dragging { opacity: 0.45; }
+    .assembly-status { min-height: 1.3em; }
+    @media (max-width: 1100px) {
+      .assembly-layout { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .assembly-tray-group { grid-column: 1 / -1; }
+    }
+    @media (max-width: 650px) {
+      .assembly-layout { grid-template-columns: minmax(0, 1fr); }
+      .assembly-tray-group { grid-column: auto; }
+      .assembly-layout .toolbar { justify-content: center; }
+    }
+    .tray {
+      height: 360px;
+      overflow-y: auto;
+      padding: 0;
+      position: relative;
       background: var(--panel);
       border-radius: 14px;
       border: 0;
       box-shadow: var(--pressed);
+      overscroll-behavior: contain;
     }
     .tray-item {
       border: 0;
@@ -263,7 +308,8 @@
     <button id="btnSaveFile">💾 Guardar Archivo</button>
     <button id="btnLoadFile">📂 Cargar Archivo</button>
     <input type="file" id="fileInput" accept=".json" style="display:none" />
-    <button class="success" id="btnStartSolve" title="Resolver automáticamente el estado actual y visualizarlo en 3D">🚀 Resolver y visualizar en 3D</button>
+    <button class="success" id="btnFinish">✅ Terminar</button>
+    <button class="primary" id="btnStartSolve" title="Resolver el estado actual y abrir la vista 3D paso a paso">🚀 Solución paso a paso</button>
   </div>
 </header>
 
@@ -330,30 +376,84 @@
       <button class="primary" id="tab3D">🧊 Vista 3D Interactiva (Pintar y Girar)</button>
       <button id="tabNet">📐 Vista Plana (6 Caras)</button>
     </div>
-    <div class="move-box solution-controls" id="solverPanel" style="display:none;">
-      <div>Solución (<span id="stepCounter">0/0</span>)</div>
-      <div class="move-badge" id="currentMoveText">Listo</div>
-      <div id="moveExplanation" style="font-size:0.85rem; color:var(--muted); margin-bottom:8px;"></div>
-      <div class="row">
-        <label for="solveSpeed">Velocidad por movimiento:</label>
-        <input type="range" id="solveSpeed" min="150" max="1500" step="50" value="500" />
-        <output id="solveSpeedLabel" for="solveSpeed">500 ms</output>
-      </div>
-      <div class="hint" style="margin:4px 0 8px;">La reproducción inicia automáticamente sobre el cubo 3D.</div>
-      <div style="display:flex; justify-content:center; gap:10px; flex-wrap:wrap;">
-        <button id="btnPrevStep">⏮️ Anterior</button>
-        <button class="primary" id="btnPlayPause">⏸️ Pausar</button>
-        <button id="btnNextStep">Siguiente Paso ⏭️</button>
-        <button class="danger" id="btnStopSolve">Detener</button>
-      </div>
-      <div id="solverStatus" class="hint" role="status" aria-live="polite"></div>
-    </div>
     <canvas id="mainCanvas" width="660" height="540"></canvas>
     <div class="hint" id="canvasHint">
-      Toca o arrastra sobre una ficha para pintar píxeles. Arrastra fuera del cubo en 3D para rotar la cámara.
+      Botón izquierdo: pintar. Botón central: desplazar la vista. Botón derecho en 3D: orbitar la cámara.
     </div>
   </section>
 </main>
+
+<div class="overlay" id="finishOverlay">
+  <div class="overlay-header">
+    <div>
+      <strong style="font-size:1.1rem; color:var(--accent-2);">🧩 Solución paso a paso</strong>
+      <div style="font-size:0.82rem; color:var(--muted);">
+        Selecciona una ficha de la bandeja y una casilla gris, o arrastra la ficha hasta el tablero. La vista 3D se actualiza al colocar cada segmento.
+      </div>
+    </div>
+    <div class="toolbar">
+      <button id="btnRotateSelected">🔄 Girar ficha (<span id="rotLabel">0°</span>)</button>
+      <button class="warn" id="btnAutoFillScramble">⚡ Copiar estado actual</button>
+      <button class="success" id="btnSolveAssembly">🚀 Resolver paso a paso</button>
+      <button class="danger" id="btnBackToEdit">✅ Terminar y volver a creación</button>
+    </div>
+  </div>
+
+  <div class="assembly-layout">
+    <section class="group">
+      <h3>1. Segmentos del cubo</h3>
+      <div id="faceSelector" style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px;"></div>
+      <div class="assembly-canvas-wrap">
+        <canvas id="setupCanvas" class="assembly-canvas" width="480" height="480" aria-label="Tablero de segmentos de la cara seleccionada"></canvas>
+      </div>
+      <div class="hint">Haz clic en una casilla gris para seleccionarla.</div>
+    </section>
+
+    <section class="group">
+      <h3>2. Vista 3D en vivo</h3>
+      <div class="assembly-canvas-wrap">
+        <canvas id="assembly3DCanvas" class="assembly-canvas" width="480" height="480" aria-label="Vista 3D del cubo armado parcialmente"></canvas>
+      </div>
+      <div class="row">
+        <label for="assemblyZoom">Zoom 3D:</label>
+        <input type="range" id="assemblyZoom" min="0.7" max="2.5" step="0.1" value="1" />
+        <button id="btnResetAssemblyView">Centrar 3D</button>
+      </div>
+      <div class="hint">Botón derecho: orbitar. Botón central: desplazar.</div>
+    </section>
+
+    <section class="group assembly-tray-group">
+      <h3>3. Fichas dibujadas en creación</h3>
+      <div class="hint" id="traySelectionHint">Selecciona una ficha y luego una casilla gris, o arrástrala al tablero.</div>
+      <div class="tray" id="tileTrayScroll" aria-label="Bandeja de fichas">
+        <div class="tray-spacer" id="tileTraySpacer">
+          <div class="tray-items" id="tileTray"></div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div class="hint assembly-status" id="assemblyStatus" role="status" aria-live="polite"></div>
+
+  <div class="move-box solution-controls" id="solverPanel" style="display:none;">
+    <div>Solución (<span id="stepCounter">0/0</span>)</div>
+    <div class="move-badge" id="currentMoveText">Listo</div>
+    <div id="moveExplanation" style="font-size:0.85rem; color:var(--muted); margin-bottom:8px;"></div>
+    <div class="row">
+      <label for="solveSpeed">Velocidad por movimiento:</label>
+      <input type="range" id="solveSpeed" min="150" max="1500" step="50" value="500" />
+      <output id="solveSpeedLabel" for="solveSpeed">500 ms</output>
+    </div>
+    <div class="hint" style="margin:4px 0 8px;">Pausa la reproducción para usar los botones de avance y retroceso.</div>
+    <div style="display:flex; justify-content:center; gap:10px; flex-wrap:wrap;">
+      <button id="btnPrevStep">⏮️ Anterior</button>
+      <button class="primary" id="btnPlayPause">⏸️ Pausar</button>
+      <button id="btnNextStep">Siguiente Paso ⏭️</button>
+      <button class="danger" id="btnStopSolve">Volver al armado</button>
+    </div>
+    <div id="solverStatus" class="hint" role="status" aria-live="polite"></div>
+  </div>
+</div>
 
 <script src="./vendor/cubejs/cube.js"></script>
 <script src="./vendor/cubejs/solve.js"></script>
@@ -385,6 +485,8 @@ let state = {
   activeColor: '#2e8b57',
   viewMode: '3D',
   zoom: 1,
+  panX: 0,
+  panY: 0,
   rotX: -0.45,
   rotY: 0.65,
   faces: {},
@@ -489,13 +591,36 @@ if (!loadFromLocalStorage()) {
   state.faces = generateWorldMap(4, 12);
   saveToLocalStorage();
 }
+if (!Number.isFinite(state.panX)) state.panX = 0;
+if (!Number.isFinite(state.panY)) state.panY = 0;
 
 const mainCanvas = document.getElementById('mainCanvas');
 const ctx = mainCanvas.getContext('2d');
+const finishOverlay = document.getElementById('finishOverlay');
+const setupCanvas = document.getElementById('setupCanvas');
+const setupCtx = setupCanvas.getContext('2d');
+const assembly3DCanvas = document.getElementById('assembly3DCanvas');
+const assembly3DCtx = assembly3DCanvas.getContext('2d');
+const tileTray = document.getElementById('tileTray');
+const tileTrayScroll = document.getElementById('tileTrayScroll');
+const tileTraySpacer = document.getElementById('tileTraySpacer');
 const cubeSizeInput = document.getElementById('cubeSize');
 const pixelResInput = document.getElementById('pixelRes');
 const lockNotice = document.getElementById('lockNotice');
 const zoomRange = document.getElementById('zoomRange');
+let setupFace = 'F';
+let allTilesPool = [];
+let placedGrid = {};
+let selectedPoolId = null;
+let selectedGridIdx = null;
+let selectedRotation = 0;
+let assemblySourceFaces = null;
+let assemblySourceHistory = [];
+let assemblySourceN = 0;
+let assemblySourceP = 0;
+let trayDragPoolId = null;
+let suppressTrayClickUntil = 0;
+const assemblyView = { rotX: -0.45, rotY: 0.65, zoom: 1, panX: 0, panY: 0 };
 
 function syncInputs() {
   cubeSizeInput.value = state.N;
@@ -567,6 +692,8 @@ zoomRange.oninput = () => {
 
 document.getElementById('btnResetView').onclick = () => {
   state.zoom = 1;
+  state.panX = 0;
+  state.panY = 0;
   state.rotX = -0.45;
   state.rotY = 0.65;
   zoomRange.value = 1;
@@ -713,12 +840,12 @@ const MOVE_NORMALS = {
   L: [-1, 0, 0]
 };
 
-function project3D(x, y, z) {
-  if (activeTurn) {
-    const normal = MOVE_NORMALS[activeTurn.face];
+function project3D(x, y, z, view = state, canvas = mainCanvas, turn = activeTurn) {
+  if (turn) {
+    const normal = MOVE_NORMALS[turn.face];
     const dot = x * normal[0] + y * normal[1] + z * normal[2];
     if (dot > 0.999999) {
-      const angle = -activeTurn.turns * Math.PI * 0.5 * activeTurn.progress;
+      const angle = -turn.turns * Math.PI * 0.5 * turn.progress;
       const cos = Math.cos(angle), sin = Math.sin(angle);
       const crossX = normal[1] * z - normal[2] * y;
       const crossY = normal[2] * x - normal[0] * z;
@@ -732,16 +859,16 @@ function project3D(x, y, z) {
       z = rotatedZ;
     }
   }
-  const cosY = Math.cos(state.rotY), sinY = Math.sin(state.rotY);
-  const cosX = Math.cos(state.rotX), sinX = Math.sin(state.rotX);
+  const cosY = Math.cos(view.rotY), sinY = Math.sin(view.rotY);
+  const cosX = Math.cos(view.rotX), sinX = Math.sin(view.rotX);
   let x1 = x * cosY - z * sinY;
   let z1 = x * sinY + z * cosY;
   let y2 = y * cosX - z1 * sinX;
   let z2 = y * sinX + z1 * cosX;
-  const scale = 175 * state.zoom;
+  const scale = 175 * view.zoom * (Math.min(canvas.width, canvas.height) / 540);
   return {
-    x: mainCanvas.width / 2 + x1 * scale,
-    y: mainCanvas.height / 2 + y2 * scale,
+    x: canvas.width / 2 + x1 * scale + (view.panX || 0),
+    y: canvas.height / 2 + y2 * scale + (view.panY || 0),
     z: z2
   };
 }
@@ -757,6 +884,81 @@ function faceTo3D(face, u, v) {
   }
 }
 
+function render3DView(canvas, context, cube, view, turn = null, collectPolys = false) {
+  context.clearRect(0, 0, canvas.width, canvas.height);
+  const polygons = [];
+  const N = cube.N;
+  const P = cube.P;
+  const project = (x, y, z) => project3D(x, y, z, view, canvas, turn);
+  const faceOrder = FACES.map(f => {
+    const c = faceTo3D(f, 0, 0);
+    return { f, z: project(c[0], c[1], c[2]).z };
+  }).sort((a, b) => a.z - b.z);
+
+  for (const item of faceOrder) {
+    if (!turn && item.z < -0.15) continue;
+    const f = item.f;
+    for (let tr = 0; tr < N; tr++) {
+      for (let tc = 0; tc < N; tc++) {
+        const tileIdx = tr * N + tc;
+        const u0 = -1 + (2 * tc) / N;
+        const u1 = -1 + (2 * (tc + 1)) / N;
+        const v0 = -1 + (2 * tr) / N;
+        const v1 = -1 + (2 * (tr + 1)) / N;
+        const stepP = N > 12 ? P : 1;
+
+        for (let pr = 0; pr < P; pr += stepP) {
+          for (let pc = 0; pc < P; pc += stepP) {
+            const pu0 = u0 + ((u1 - u0) * pc) / P;
+            const pu1 = u0 + ((u1 - u0) * Math.min(P, pc + stepP)) / P;
+            const pv0 = v0 + ((v1 - v0) * pr) / P;
+            const pv1 = v0 + ((v1 - v0) * Math.min(P, pr + stepP)) / P;
+            const p00 = project(...faceTo3D(f, pu0, pv0));
+            const p10 = project(...faceTo3D(f, pu1, pv0));
+            const p11 = project(...faceTo3D(f, pu1, pv1));
+            const p01 = project(...faceTo3D(f, pu0, pv1));
+
+            context.beginPath();
+            context.moveTo(p00.x, p00.y);
+            context.lineTo(p10.x, p10.y);
+            context.lineTo(p11.x, p11.y);
+            context.lineTo(p01.x, p01.y);
+            context.closePath();
+            context.fillStyle = cube.faces[f][tileIdx][pr * P + pc];
+            context.fill();
+
+            if (view.zoom >= 1.8 && N <= 8) {
+              context.strokeStyle = 'rgba(255,255,255,0.12)';
+              context.lineWidth = 0.5;
+              context.stroke();
+            }
+
+            if (collectPolys) {
+              polygons.push({ pts: [p00, p10, p11, p01], face: f, tileIdx, pixIdx: pr * P + pc });
+            }
+          }
+        }
+
+        const b00 = project(...faceTo3D(f, u0, v0));
+        const b10 = project(...faceTo3D(f, u1, v0));
+        const b11 = project(...faceTo3D(f, u1, v1));
+        const b01 = project(...faceTo3D(f, u0, v1));
+        context.beginPath();
+        context.moveTo(b00.x, b00.y);
+        context.lineTo(b10.x, b10.y);
+        context.lineTo(b11.x, b11.y);
+        context.lineTo(b01.x, b01.y);
+        context.closePath();
+        context.strokeStyle = '#020617';
+        context.lineWidth = Math.max(1.5, 4.2 - N * 0.12);
+        context.stroke();
+      }
+    }
+  }
+
+  if (collectPolys) projectedPolys = polygons;
+}
+
 function draw() {
   ctx.clearRect(0, 0, mainCanvas.width, mainCanvas.height);
   projectedPolys = [];
@@ -764,75 +966,7 @@ function draw() {
   const P = state.P;
 
   if (state.viewMode === '3D') {
-    const faceOrder = FACES.map(f => {
-      const c = faceTo3D(f, 0, 0);
-      return { f, z: project3D(c[0], c[1], c[2]).z };
-    }).sort((a, b) => a.z - b.z);
-
-    for (const item of faceOrder) {
-      if (!activeTurn && item.z < -0.15) continue;
-      const f = item.f;
-      for (let tr = 0; tr < N; tr++) {
-        for (let tc = 0; tc < N; tc++) {
-          const tileIdx = tr * N + tc;
-          const u0 = -1 + (2 * tc) / N;
-          const u1 = -1 + (2 * (tc + 1)) / N;
-          const v0 = -1 + (2 * tr) / N;
-          const v1 = -1 + (2 * (tr + 1)) / N;
-
-          const stepP = N > 12 ? P : 1;
-          for (let pr = 0; pr < P; pr += stepP) {
-            for (let pc = 0; pc < P; pc += stepP) {
-              const pu0 = u0 + ((u1 - u0) * pc) / P;
-              const pu1 = u0 + ((u1 - u0) * Math.min(P, pc + stepP)) / P;
-              const pv0 = v0 + ((v1 - v0) * pr) / P;
-              const pv1 = v0 + ((v1 - v0) * Math.min(P, pr + stepP)) / P;
-
-              const p00 = project3D(...faceTo3D(f, pu0, pv0));
-              const p10 = project3D(...faceTo3D(f, pu1, pv0));
-              const p11 = project3D(...faceTo3D(f, pu1, pv1));
-              const p01 = project3D(...faceTo3D(f, pu0, pv1));
-
-              ctx.beginPath();
-              ctx.moveTo(p00.x, p00.y);
-              ctx.lineTo(p10.x, p10.y);
-              ctx.lineTo(p11.x, p11.y);
-              ctx.lineTo(p01.x, p01.y);
-              ctx.closePath();
-              ctx.fillStyle = state.faces[f][tileIdx][pr * P + pc];
-              ctx.fill();
-
-              if (state.zoom >= 1.8 && N <= 8) {
-                ctx.strokeStyle = 'rgba(255,255,255,0.12)';
-                ctx.lineWidth = 0.5;
-                ctx.stroke();
-              }
-
-              projectedPolys.push({
-                pts: [p00, p10, p11, p01],
-                face: f,
-                tileIdx,
-                pixIdx: pr * P + pc
-              });
-            }
-          }
-
-          const b00 = project3D(...faceTo3D(f, u0, v0));
-          const b10 = project3D(...faceTo3D(f, u1, v0));
-          const b11 = project3D(...faceTo3D(f, u1, v1));
-          const b01 = project3D(...faceTo3D(f, u0, v1));
-          ctx.beginPath();
-          ctx.moveTo(b00.x, b00.y);
-          ctx.lineTo(b10.x, b10.y);
-          ctx.lineTo(b11.x, b11.y);
-          ctx.lineTo(b01.x, b01.y);
-          ctx.closePath();
-          ctx.strokeStyle = '#020617';
-          ctx.lineWidth = Math.max(1.5, 4.2 - N * 0.12);
-          ctx.stroke();
-        }
-      }
-    }
+    render3DView(mainCanvas, ctx, state, state, activeTurn, true);
   } else {
     const layout = {
       U: [1, 0],
@@ -843,8 +977,8 @@ function draw() {
       D: [1, 2]
     };
     const faceSize = 125 * state.zoom;
-    const startX = (mainCanvas.width - faceSize * 4) / 2;
-    const startY = (mainCanvas.height - faceSize * 3) / 2;
+    const startX = (mainCanvas.width - faceSize * 4) / 2 + state.panX;
+    const startY = (mainCanvas.height - faceSize * 3) / 2 + state.panY;
 
     for (const f of FACES) {
       const [gx, gy] = layout[f];
@@ -884,6 +1018,7 @@ function draw() {
       }
     }
   }
+  if (finishOverlay.classList.contains('open') && solverSnapshot) drawAssemblyPreview();
 }
 
 function pointInPoly(x, y, pts) {
@@ -900,6 +1035,15 @@ function pointInPoly(x, y, pts) {
 let isDragging = false;
 let dragMode = null;
 let lastMouse = { x: 0, y: 0 };
+let activePointerId = null;
+
+function canvasPointFromEvent(e) {
+  const rect = mainCanvas.getBoundingClientRect();
+  return {
+    x: (e.clientX - rect.left) * (mainCanvas.width / rect.width),
+    y: (e.clientY - rect.top) * (mainCanvas.height / rect.height)
+  };
+}
 
 function tryPaintAt(x, y) {
   if (solverLocked) return false;
@@ -918,21 +1062,40 @@ function tryPaintAt(x, y) {
 }
 
 mainCanvas.addEventListener('pointerdown', (e) => {
-  const rect = mainCanvas.getBoundingClientRect();
-  const x = (e.clientX - rect.left) * (mainCanvas.width / rect.width);
-  const y = (e.clientY - rect.top) * (mainCanvas.height / rect.height);
+  if (isDragging) return;
+
+  if (e.button === 0) {
+    dragMode = 'paint';
+  } else if (e.button === 1) {
+    dragMode = 'pan';
+  } else if (e.button === 2 && state.viewMode === '3D') {
+    dragMode = 'orbit';
+  } else {
+    return;
+  }
+
+  e.preventDefault();
   isDragging = true;
+  activePointerId = e.pointerId;
   lastMouse = { x: e.clientX, y: e.clientY };
-  dragMode = tryPaintAt(x, y) ? 'paint' : 'orbit';
+  mainCanvas.setPointerCapture(e.pointerId);
+  if (dragMode === 'paint') {
+    const point = canvasPointFromEvent(e);
+    tryPaintAt(point.x, point.y);
+  }
 });
 
 mainCanvas.addEventListener('pointermove', (e) => {
-  if (!isDragging) return;
-  const rect = mainCanvas.getBoundingClientRect();
-  const x = (e.clientX - rect.left) * (mainCanvas.width / rect.width);
-  const y = (e.clientY - rect.top) * (mainCanvas.height / rect.height);
+  if (!isDragging || e.pointerId !== activePointerId) return;
   if (dragMode === 'paint') {
-    tryPaintAt(x, y);
+    const point = canvasPointFromEvent(e);
+    tryPaintAt(point.x, point.y);
+  } else if (dragMode === 'pan') {
+    const rect = mainCanvas.getBoundingClientRect();
+    state.panX += (e.clientX - lastMouse.x) * (mainCanvas.width / rect.width);
+    state.panY += (e.clientY - lastMouse.y) * (mainCanvas.height / rect.height);
+    lastMouse = { x: e.clientX, y: e.clientY };
+    draw();
   } else if (dragMode === 'orbit' && state.viewMode === '3D') {
     state.rotY += (e.clientX - lastMouse.x) * 0.012;
     state.rotX += (e.clientY - lastMouse.y) * 0.012;
@@ -941,9 +1104,18 @@ mainCanvas.addEventListener('pointermove', (e) => {
   }
 });
 
-window.addEventListener('pointerup', () => {
+function stopCanvasDrag(e) {
+  if (e.pointerId !== activePointerId) return;
   isDragging = false;
   dragMode = null;
+  activePointerId = null;
+}
+
+mainCanvas.addEventListener('pointerup', stopCanvasDrag);
+mainCanvas.addEventListener('pointercancel', stopCanvasDrag);
+mainCanvas.addEventListener('lostpointercapture', stopCanvasDrag);
+mainCanvas.addEventListener('contextmenu', (e) => {
+  if (state.viewMode === '3D') e.preventDefault();
 });
 
 document.getElementById('btnFillTile').onclick = () => {
@@ -986,12 +1158,413 @@ document.getElementById('fileInput').onchange = (e) => {
   reader.readAsText(file);
 };
 
+function renderTileToCanvas(pixels, P, size) {
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const context = canvas.getContext('2d');
+  const pixelSize = size / P;
+  for (let row = 0; row < P; row++) {
+    for (let column = 0; column < P; column++) {
+      context.fillStyle = pixels[row * P + column];
+      context.fillRect(column * pixelSize, row * pixelSize, pixelSize + 0.5, pixelSize + 0.5);
+    }
+  }
+  return canvas;
+}
+
+function getRotatedPixels(pixels, P, rotation) {
+  let result = [...pixels];
+  for (let turn = 0; turn < rotation % 4; turn++) {
+    result = rotateTilePixelsCW(result, P);
+  }
+  return result;
+}
+
+function getAssemblyFaces() {
+  const faces = createEmptyGrid(state.N, state.P, '#94a3b8');
+  for (const face of FACES) {
+    if (!placedGrid[face]) continue;
+    for (let index = 0; index < state.N * state.N; index++) {
+      const placed = placedGrid[face][index];
+      if (placed) faces[face][index] = [...placed.pixels];
+    }
+  }
+  return faces;
+}
+
+function drawAssemblyPreview() {
+  const faces = solverSnapshot ? state.faces : getAssemblyFaces();
+  const cube = { N: state.N, P: state.P, faces };
+  render3DView(assembly3DCanvas, assembly3DCtx, cube, assemblyView);
+}
+
+function drawSetupBoard() {
+  const N = state.N;
+  const P = state.P;
+  setupCtx.clearRect(0, 0, setupCanvas.width, setupCanvas.height);
+  const pad = 24;
+  const cell = (setupCanvas.width - pad * 2) / N;
+
+  for (let row = 0; row < N; row++) {
+    for (let column = 0; column < N; column++) {
+      const index = row * N + column;
+      const x = pad + column * cell;
+      const y = pad + row * cell;
+      const placed = placedGrid[setupFace]?.[index];
+      if (placed) {
+        const pixelSize = cell / P;
+        for (let pixelRow = 0; pixelRow < P; pixelRow++) {
+          for (let pixelColumn = 0; pixelColumn < P; pixelColumn++) {
+            setupCtx.fillStyle = placed.pixels[pixelRow * P + pixelColumn];
+            setupCtx.fillRect(
+              x + pixelColumn * pixelSize,
+              y + pixelRow * pixelSize,
+              pixelSize + 0.5,
+              pixelSize + 0.5
+            );
+          }
+        }
+      } else {
+        setupCtx.fillStyle = '#a8adb4';
+        setupCtx.fillRect(x, y, cell, cell);
+        if (cell >= 48) {
+          setupCtx.fillStyle = '#475569';
+          setupCtx.font = '12px sans-serif';
+          setupCtx.textAlign = 'center';
+          setupCtx.fillText('Vacío', x + cell / 2, y + cell / 2 + 4);
+        }
+      }
+      setupCtx.strokeStyle = index === selectedGridIdx ? '#0ea5e9' : '#020617';
+      setupCtx.lineWidth = index === selectedGridIdx ? 4 : Math.max(1.5, 3.5 - N * 0.1);
+      setupCtx.strokeRect(x + 1, y + 1, cell - 2, cell - 2);
+    }
+  }
+}
+
+function renderFaceSelector() {
+  const selector = document.getElementById('faceSelector');
+  selector.innerHTML = '';
+  for (const face of FACES) {
+    const button = document.createElement('button');
+    button.textContent = face;
+    button.title = FACE_NAMES[face];
+    if (typeof button.setAttribute === 'function') button.setAttribute('aria-pressed', face === setupFace);
+    if (face === setupFace) button.classList.add('primary');
+    button.onclick = () => {
+      if (solverSnapshot) return;
+      setupFace = face;
+      selectedGridIdx = null;
+      renderFaceSelector();
+      drawSetupBoard();
+    };
+    selector.appendChild(button);
+  }
+}
+
+function initializeAssembly() {
+  assemblySourceFaces = cloneFaces(state.faces);
+  assemblySourceHistory = [...state.moveHistory];
+  assemblySourceN = state.N;
+  assemblySourceP = state.P;
+  allTilesPool = [];
+  placedGrid = {};
+  for (const face of FACES) {
+    placedGrid[face] = new Array(state.N * state.N).fill(null);
+    for (let index = 0; index < state.N * state.N; index++) {
+      allTilesPool.push({
+        id: `${face}_${index}`,
+        origFace: face,
+        origIdx: index,
+        pixels: [...state.faces[face][index]],
+        used: false
+      });
+    }
+  }
+  selectedPoolId = null;
+  selectedGridIdx = null;
+  selectedRotation = 0;
+  document.getElementById('rotLabel').textContent = '0°';
+  tileTrayScroll.scrollTop = 0;
+  document.getElementById('assemblyStatus').textContent = '';
+  renderFaceSelector();
+  renderTray();
+  drawSetupBoard();
+  drawAssemblyPreview();
+}
+
+function ensureAssemblySource() {
+  if (assemblySourceFaces && assemblySourceN === state.N && assemblySourceP === state.P &&
+      facesMatch(assemblySourceFaces, state.faces)) return;
+  initializeAssembly();
+}
+
+function openAssemblyScreen() {
+  finishOverlay.classList.add('open');
+  ensureAssemblySource();
+  document.getElementById('solverPanel').style.display = 'none';
+  renderTray();
+  drawSetupBoard();
+  drawAssemblyPreview();
+}
+
+function getGridIndexAtEvent(event) {
+  const rect = setupCanvas.getBoundingClientRect();
+  const x = (event.clientX - rect.left) * (setupCanvas.width / rect.width);
+  const y = (event.clientY - rect.top) * (setupCanvas.height / rect.height);
+  const pad = 24;
+  const cell = (setupCanvas.width - pad * 2) / state.N;
+  const column = Math.floor((x - pad) / cell);
+  const row = Math.floor((y - pad) / cell);
+  if (x < pad || y < pad || column < 0 || row < 0 || column >= state.N || row >= state.N) return null;
+  return row * state.N + column;
+}
+
+function refreshAssemblyView() {
+  renderTray();
+  drawSetupBoard();
+  drawAssemblyPreview();
+}
+
+function placeTileAt(index, poolId, rotation = poolId === selectedPoolId ? selectedRotation : 0) {
+  if (solverSnapshot) return false;
+  const item = allTilesPool.find(tile => tile.id === poolId);
+  if (!item || (item.used && placedGrid[setupFace][index]?.poolId !== item.id)) return false;
+  const existing = placedGrid[setupFace][index];
+  if (existing?.poolId === item.id) return true;
+  if (existing) {
+    const previousItem = allTilesPool.find(tile => tile.id === existing.poolId);
+    if (previousItem) previousItem.used = false;
+  }
+
+  item.used = true;
+  placedGrid[setupFace][index] = {
+    poolId: item.id,
+    origFace: item.origFace,
+    origIdx: item.origIdx,
+    rawPixels: [...item.pixels],
+    rotation,
+    pixels: getRotatedPixels(item.pixels, state.P, rotation)
+  };
+  selectedPoolId = null;
+  selectedGridIdx = null;
+  selectedRotation = 0;
+  document.getElementById('rotLabel').textContent = '0°';
+  document.getElementById('assemblyStatus').textContent =
+    `${Object.values(placedGrid).reduce((count, grid) => count + grid.filter(Boolean).length, 0)} de ${allTilesPool.length} segmentos colocados.`;
+  refreshAssemblyView();
+  return true;
+}
+
+function handleTraySelection(event) {
+  if (solverSnapshot || Date.now() < suppressTrayClickUntil) return;
+  const element = event.target.closest('[data-pool-id]');
+  if (!element) return;
+  const item = allTilesPool.find(tile => tile.id === element.dataset.poolId);
+  if (!item || item.used) return;
+  if (selectedGridIdx !== null) {
+    placeTileAt(selectedGridIdx, item.id);
+    return;
+  }
+  selectedPoolId = item.id;
+  selectedRotation = 0;
+  document.getElementById('rotLabel').textContent = '0°';
+  renderTray();
+  document.getElementById('assemblyStatus').textContent = `Ficha ${item.origFace} ${item.origIdx + 1} seleccionada. Elige una casilla gris.`;
+}
+
+function renderTray() {
+  const cellSize = 68;
+  const columns = Math.max(1, Math.floor((tileTrayScroll.clientWidth + 8) / (cellSize + 8)));
+  const rows = Math.ceil(allTilesPool.length / columns);
+  const visibleRows = Math.ceil((tileTrayScroll.clientHeight || 360) / cellSize) + 2;
+  const firstRow = Math.max(0, Math.floor(tileTrayScroll.scrollTop / cellSize) - 1);
+  const lastRow = Math.min(rows, firstRow + visibleRows);
+
+  tileTraySpacer.style.height = `${rows * cellSize + 16}px`;
+  tileTray.style.top = `${firstRow * cellSize}px`;
+  tileTray.style.gridTemplateColumns = `repeat(${columns}, minmax(0, 1fr))`;
+  tileTray.innerHTML = '';
+  for (let row = firstRow; row < lastRow; row++) {
+    const start = row * columns;
+    const end = Math.min(allTilesPool.length, start + columns);
+    for (let index = start; index < end; index++) {
+      const item = allTilesPool[index];
+      const element = document.createElement('div');
+      element.className = 'tray-item' +
+        (item.id === selectedPoolId ? ' selected' : '') +
+        (item.used ? ' used' : '');
+      element.dataset.poolId = item.id;
+      element.draggable = !item.used && !solverSnapshot;
+      const pixels = item.id === selectedPoolId
+        ? getRotatedPixels(item.pixels, state.P, selectedRotation)
+        : item.pixels;
+      element.appendChild(renderTileToCanvas(pixels, state.P, 38));
+      const label = document.createElement('span');
+      label.textContent = `${item.origFace} ${item.origIdx + 1}`;
+      element.appendChild(label);
+      tileTray.appendChild(element);
+    }
+  }
+}
+
+function selectSetupCell(event) {
+  if (solverSnapshot) return;
+  const index = getGridIndexAtEvent(event);
+  if (index === null) return;
+  const placed = placedGrid[setupFace][index];
+  if (selectedPoolId) {
+    placeTileAt(index, selectedPoolId);
+  } else if (placed) {
+    const item = allTilesPool.find(tile => tile.id === placed.poolId);
+    if (item) {
+      item.used = false;
+      placedGrid[setupFace][index] = null;
+      selectedPoolId = item.id;
+      selectedGridIdx = index;
+      refreshAssemblyView();
+    }
+  } else {
+    selectedGridIdx = index;
+    drawSetupBoard();
+    document.getElementById('assemblyStatus').textContent = `Casilla ${index + 1} seleccionada. Elige una ficha de la bandeja.`;
+  }
+}
+
+function copyCreationStateToAssembly() {
+  if (solverSnapshot) return;
+  for (const item of allTilesPool) item.used = false;
+  for (const face of FACES) {
+    for (let index = 0; index < state.N * state.N; index++) {
+      const item = allTilesPool.find(tile => tile.origFace === face && tile.origIdx === index);
+      if (!item) continue;
+      item.used = true;
+      placedGrid[face][index] = {
+        poolId: item.id,
+        origFace: face,
+        origIdx: index,
+        rawPixels: [...item.pixels],
+        rotation: 0,
+        pixels: [...item.pixels]
+      };
+    }
+  }
+  selectedPoolId = null;
+  selectedGridIdx = null;
+  selectedRotation = 0;
+  document.getElementById('rotLabel').textContent = '0°';
+  document.getElementById('assemblyStatus').textContent = 'Se copió el diseño de creación a todas las caras.';
+  refreshAssemblyView();
+}
+
+tileTray.addEventListener('click', handleTraySelection);
+tileTray.addEventListener('dragstart', event => {
+  if (solverSnapshot) {
+    event.preventDefault();
+    return;
+  }
+  const element = event.target.closest('[data-pool-id]');
+  if (!element) return;
+  trayDragPoolId = element.dataset.poolId;
+  suppressTrayClickUntil = Date.now() + 250;
+  event.dataTransfer.setData('text/plain', trayDragPoolId);
+  event.dataTransfer.effectAllowed = 'move';
+  element.classList.add('dragging');
+});
+tileTray.addEventListener('dragend', event => {
+  const element = event.target.closest('[data-pool-id]');
+  if (element) element.classList.remove('dragging');
+  trayDragPoolId = null;
+});
+tileTrayScroll.addEventListener('scroll', renderTray);
+setupCanvas.addEventListener('click', selectSetupCell);
+setupCanvas.addEventListener('dragover', event => {
+  if (!solverSnapshot) {
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+  }
+});
+setupCanvas.addEventListener('drop', event => {
+  event.preventDefault();
+  const index = getGridIndexAtEvent(event);
+  const poolId = event.dataTransfer.getData('text/plain') || trayDragPoolId;
+  if (index !== null && poolId) placeTileAt(index, poolId);
+});
+
+document.getElementById('btnRotateSelected').onclick = () => {
+  if (solverSnapshot || !selectedPoolId) return;
+  selectedRotation = (selectedRotation + 1) % 4;
+  document.getElementById('rotLabel').textContent = `${selectedRotation * 90}°`;
+  renderTray();
+};
+
+document.getElementById('btnAutoFillScramble').onclick = copyCreationStateToAssembly;
+
+document.getElementById('btnResetAssemblyView').onclick = () => {
+  assemblyView.rotX = -0.45;
+  assemblyView.rotY = 0.65;
+  assemblyView.zoom = 1;
+  assemblyView.panX = 0;
+  assemblyView.panY = 0;
+  document.getElementById('assemblyZoom').value = 1;
+  drawAssemblyPreview();
+};
+
+document.getElementById('assemblyZoom').oninput = event => {
+  assemblyView.zoom = parseFloat(event.target.value);
+  drawAssemblyPreview();
+};
+
+let assemblyDragMode = null;
+let assemblyDragPointerId = null;
+let assemblyLastMouse = { x: 0, y: 0 };
+
+assembly3DCanvas.addEventListener('pointerdown', event => {
+  if (assemblyDragPointerId !== null) return;
+  if (event.button === 1) assemblyDragMode = 'pan';
+  else if (event.button === 2) assemblyDragMode = 'orbit';
+  else return;
+  event.preventDefault();
+  assemblyDragPointerId = event.pointerId;
+  assemblyLastMouse = { x: event.clientX, y: event.clientY };
+  assembly3DCanvas.setPointerCapture(event.pointerId);
+});
+
+assembly3DCanvas.addEventListener('pointermove', event => {
+  if (event.pointerId !== assemblyDragPointerId) return;
+  if (assemblyDragMode === 'pan') {
+    const rect = assembly3DCanvas.getBoundingClientRect();
+    assemblyView.panX += (event.clientX - assemblyLastMouse.x) * (assembly3DCanvas.width / rect.width);
+    assemblyView.panY += (event.clientY - assemblyLastMouse.y) * (assembly3DCanvas.height / rect.height);
+  } else if (assemblyDragMode === 'orbit') {
+    assemblyView.rotY += (event.clientX - assemblyLastMouse.x) * 0.012;
+    assemblyView.rotX += (event.clientY - assemblyLastMouse.y) * 0.012;
+  }
+  assemblyLastMouse = { x: event.clientX, y: event.clientY };
+  drawAssemblyPreview();
+});
+
+function stopAssemblyPreviewDrag(event) {
+  if (event.pointerId !== assemblyDragPointerId) return;
+  assemblyDragMode = null;
+  assemblyDragPointerId = null;
+}
+
+assembly3DCanvas.addEventListener('pointerup', stopAssemblyPreviewDrag);
+assembly3DCanvas.addEventListener('pointercancel', stopAssemblyPreviewDrag);
+assembly3DCanvas.addEventListener('lostpointercapture', stopAssemblyPreviewDrag);
+assembly3DCanvas.addEventListener('contextmenu', event => event.preventDefault());
+
+document.getElementById('btnFinish').onclick = openAssemblyScreen;
+window.addEventListener('resize', renderTray);
+
 // LÓGICA DEL SOLUCIONADOR
 let solveSteps = [];
 let currentStepIdx = 0;
 let playbackIsPlaying = false;
 let playbackIsAnimating = false;
 let playbackStopRequested = false;
+let returnAfterPlaybackStops = false;
 let solverLocked = false;
 let applyingSolution = false;
 let solverSnapshot = null;
@@ -1048,11 +1621,11 @@ function permutationParity(values) {
   return parity;
 }
 
-function getColorCube(faces) {
+function getColorCube(faces, referenceFaces = state.faces) {
   if (state.N !== 2 && state.N !== 3) return null;
   const colors = {};
   for (const face of FACES) {
-    const reference = state.N === 2 ? state.faces[face] : null;
+    const reference = state.N === 2 ? referenceFaces[face] : null;
     const referenceColor = reference ? reference[0][0].toLowerCase() : null;
     if (reference && reference.some(tile => tile.some(pixel => pixel.toLowerCase() !== referenceColor))) return null;
     for (const tile of faces[face]) {
@@ -1113,8 +1686,9 @@ function getColorCube(faces) {
 function setSolverLock(locked) {
   if (locked === solverLocked) return;
   solverLocked = locked;
-  const controls = [...document.querySelectorAll('main button, main input')]
-    .filter(control => !document.getElementById('solverPanel').contains(control));
+  const solverPanel = document.getElementById('solverPanel');
+  const controls = [...document.querySelectorAll('header button, main button, main input, #finishOverlay button, #finishOverlay input')]
+    .filter(control => !solverPanel.contains(control) && control.id !== 'btnBackToEdit');
   if (locked) {
     solverControlStates = new Map(controls.map(control => [control, control.disabled]));
     controls.forEach(control => { control.disabled = true; });
@@ -1141,6 +1715,7 @@ function updateSolverUI() {
     state.moveHistory = [];
     saveToLocalStorage();
     setSolverLock(false);
+    document.getElementById('btnSolveAssembly').disabled = true;
   } else {
     document.getElementById('btnPlayPause').disabled = false;
   }
@@ -1206,7 +1781,14 @@ async function runNextMove(reverse = false) {
   const completed = await animateMove(solveSteps[index], reverse);
   playbackIsAnimating = false;
   if (!completed) {
-    if (playbackStopRequested) restoreSolutionStart();
+    if (playbackStopRequested) {
+      restoreSolutionStart();
+      if (returnAfterPlaybackStops) {
+        returnAfterPlaybackStops = false;
+        finishOverlay.classList.remove('open');
+        draw();
+      }
+    }
     return false;
   }
   currentStepIdx += reverse ? -1 : 1;
@@ -1223,11 +1805,25 @@ function scheduleNextMove() {
 }
 
 function beginSolution(steps, faces, method, restoreFaces = state.faces, restoreHistory = state.moveHistory) {
+  openAssemblyScreen();
   solveSteps = steps;
   currentStepIdx = 0;
   playbackStopRequested = false;
+  returnAfterPlaybackStops = false;
   playbackIsPlaying = steps.length > 0;
-  solverSnapshot = { faces: cloneFaces(restoreFaces), history: [...restoreHistory] };
+  solverSnapshot = {
+    faces: cloneFaces(faces),
+    returnFaces: cloneFaces(restoreFaces),
+    history: [...restoreHistory],
+    view: {
+      viewMode: state.viewMode,
+      zoom: state.zoom,
+      panX: state.panX,
+      panY: state.panY,
+      rotX: state.rotX,
+      rotY: state.rotY
+    }
+  };
   state.faces = cloneFaces(faces);
   state.viewMode = '3D';
   document.getElementById('tab3D').classList.add('primary');
@@ -1254,52 +1850,74 @@ function beginSolution(steps, faces, method, restoreFaces = state.faces, restore
 
 function restoreSolutionStart() {
   if (!solverSnapshot) return;
-  state.faces = cloneFaces(solverSnapshot.faces);
-  state.moveHistory = [...solverSnapshot.history];
-  state.viewMode = '3D';
+  const snapshot = solverSnapshot;
+  state.faces = cloneFaces(snapshot.returnFaces);
+  state.moveHistory = [...snapshot.history];
+  state.viewMode = snapshot.view.viewMode;
+  state.zoom = snapshot.view.zoom;
+  state.panX = snapshot.view.panX;
+  state.panY = snapshot.view.panY;
+  state.rotX = snapshot.view.rotX;
+  state.rotY = snapshot.view.rotY;
+  document.getElementById('tab3D').classList[state.viewMode === '3D' ? 'add' : 'remove']('primary');
+  document.getElementById('tabNet').classList[state.viewMode === 'NET' ? 'add' : 'remove']('primary');
+  zoomRange.value = state.zoom;
+  solverSnapshot = null;
+  activeTurn = null;
   saveToLocalStorage();
   draw();
   document.getElementById('solverPanel').style.display = 'none';
   document.getElementById('btnStopSolve').textContent = 'Detener';
+  document.getElementById('btnSolveAssembly').disabled = false;
   setSolverLock(false);
   playbackStopRequested = false;
+  drawAssemblyPreview();
 }
 
-function startSolve() {
-  const assembled = cloneFaces(state.faces);
-  state.viewMode = '3D';
-  document.getElementById('tab3D').classList.add('primary');
-  document.getElementById('tabNet').classList.remove('primary');
-  draw();
+function startSolve(facesToSolve = state.faces, options = {}) {
+  if (solverSnapshot) {
+    if (currentStepIdx < solveSteps.length) return;
+    solverSnapshot = null;
+    document.getElementById('solverPanel').style.display = 'none';
+    setSolverLock(false);
+  }
+  if (!options.fromAssembly) {
+    openAssemblyScreen();
+    copyCreationStateToAssembly();
+  }
+  const assembled = cloneFaces(facesToSolve);
+  const history = options.moveHistory || state.moveHistory;
+  const restoreFaces = options.restoreFaces || state.faces;
+  const restoreHistory = options.restoreHistory || state.moveHistory;
+  const solveButton = options.button || document.getElementById('btnStartSolve');
 
-  if (state.moveHistory.length) {
-    const steps = state.moveHistory.slice().reverse().map(inverseMove);
+  if (history.length) {
+    const steps = history.slice().reverse().map(inverseMove);
     if (steps.some(step => !step)) {
-      alert('El historial de movimientos no tiene un formato válido.');
+      document.getElementById('assemblyStatus').textContent = 'El historial de movimientos no tiene un formato válido.';
       return;
     }
-    beginSolution(steps, assembled, 'Solución exacta: inversión del historial de mezcla.');
+    beginSolution(steps, assembled, 'Solución exacta: inversión del historial de mezcla.', restoreFaces, restoreHistory);
     return;
   }
 
   let cube;
   try {
-    cube = getColorCube(assembled);
+    cube = getColorCube(assembled, options.referenceFaces || state.faces);
   } catch (error) {
-    alert(error.message);
+    document.getElementById('assemblyStatus').textContent = error.message;
     return;
   }
   if (!cube) {
-    alert(state.N > 3
-      ? 'La resolución automática de estados armados manualmente está disponible para cubos 2×2 y 3×3 de colores sólidos. Para tamaños mayores, mezcla el cubo desde la aplicación y se invertirá su historial exacto.'
-      : `El algoritmo ${state.N}×${state.N} requiere fichas de color sólido, seis colores de cara distintos y ${state.N === 2 ? 'cuatro' : 'nueve'} fichas de cada color.`);
+    document.getElementById('assemblyStatus').textContent = state.N > 3
+      ? 'La resolución manual está disponible para cubos 2×2 y 3×3 de colores sólidos. Para tamaños mayores, usa una mezcla registrada en la aplicación.'
+      : `El cubo ${state.N}×${state.N} requiere fichas sólidas, seis colores distintos y ${state.N === 2 ? 'cuatro' : 'nueve'} fichas de cada color.`;
     return;
   }
 
-  const solveButton = document.getElementById('btnStartSolve');
   solveButton.disabled = true;
-  const prepMessage = 'Preparando las tablas del solucionador; esto puede tardar unos segundos la primera vez.';
-  document.getElementById('solverStatus').textContent = prepMessage;
+  document.getElementById('assemblyStatus').textContent =
+    'Preparando el solucionador; la primera ejecución puede tardar unos segundos.';
   setTimeout(() => {
     try {
       if (!Cube.solverInitialized) {
@@ -1314,20 +1932,50 @@ function startSolve() {
       const method = state.N === 2
         ? 'Solución 2×2 calculada con Kociemba sobre una representación 3×3 equivalente.'
         : 'Solución 3×3 calculada con Kociemba (cubejs).';
-      const restoreFaces = cloneFaces(state.faces);
-      const restoreHistory = [...state.moveHistory];
-      state.moveHistory = [];
+      solveButton.disabled = false;
       beginSolution(steps, assembled, method, restoreFaces, restoreHistory);
     } catch (error) {
-      alert(`No se pudo resolver este estado: ${error.message}`);
-      document.getElementById('solverStatus').textContent = 'No se pudo validar el estado del cubo.';
+      document.getElementById('assemblyStatus').textContent = `No se pudo validar el estado: ${error.message}`;
     } finally {
-      solveButton.disabled = false;
+      if (!solverLocked) solveButton.disabled = false;
     }
   }, 40);
 }
 
-document.getElementById('btnStartSolve').onclick = startSolve;
+function solveAssembly() {
+  if (solverSnapshot) return;
+  const complete = allTilesPool.length > 0 && allTilesPool.every(item => item.used);
+  if (!complete) {
+    document.getElementById('assemblyStatus').textContent =
+      `Coloca todos los segmentos antes de resolver (${allTilesPool.filter(item => item.used).length} de ${allTilesPool.length}).`;
+    return;
+  }
+  const assembled = getAssemblyFaces();
+  const unchanged = assemblySourceFaces && facesMatch(assemblySourceFaces, assembled);
+  startSolve(assembled, {
+    fromAssembly: true,
+    button: document.getElementById('btnSolveAssembly'),
+    moveHistory: unchanged ? assemblySourceHistory : [],
+    referenceFaces: assemblySourceFaces,
+    restoreFaces: state.faces,
+    restoreHistory: state.moveHistory
+  });
+}
+
+document.getElementById('btnStartSolve').onclick = () => startSolve();
+document.getElementById('btnSolveAssembly').onclick = solveAssembly;
+document.getElementById('btnBackToEdit').onclick = () => {
+  playbackIsPlaying = false;
+  clearTimeout(solutionTimer);
+  if (playbackIsAnimating) {
+    playbackStopRequested = true;
+    returnAfterPlaybackStops = true;
+    return;
+  }
+  if (solverSnapshot) restoreSolutionStart();
+  finishOverlay.classList.remove('open');
+  draw();
+};
 document.getElementById('solveSpeed').oninput = event => {
   document.getElementById('solveSpeedLabel').textContent = `${event.target.value} ms`;
 };
@@ -1351,6 +1999,7 @@ document.getElementById('btnStopSolve').onclick = () => {
   playbackIsPlaying = false;
   clearTimeout(solutionTimer);
   playbackStopRequested = true;
+  returnAfterPlaybackStops = false;
   if (!playbackIsAnimating) restoreSolutionStart();
 };
 

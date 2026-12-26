@@ -25,8 +25,9 @@ Proveer una herramienta web interactiva que permita a cualquier usuario modelar 
 - **Paleta de Colores:** Incluye colores predefinidos para biomas y mapas (Océano, Costa, Pasto/Selva, Bosque, Desierto, Montaña, Nieve/Hielo, Negro), un selector hexadecimal libre y un botón para rellenar una ficha completa de un solo color.
 - **Zoom de Detalle:** Control deslizante (`1x` a `4x`) que permite acercarse para visualizar y editar píxeles individuales dentro de cada ficha.
 - **Modos de Visualización:**
-  - *Vista 3D Interactiva:* Permite rotar la cámara arrastrando fuera del cubo, pintar píxeles directamente sobre las caras visibles y ejecutar giros de capas (`U`, `D`, `F`, `B`, `L`, `R`).
+  - *Vista 3D Interactiva:* Permite pintar con el botón izquierdo, desplazar con el central y orbitar con el derecho; también ejecuta giros de capas (`U`, `D`, `F`, `B`, `L`, `R`).
   - *Vista Plana (Net):* Despliega las 6 caras en formato cruceta 2D para edición rápida.
+  - En ambas vistas se puede desplazar el contenido con el botón central, independientemente del zoom.
 
 ### RF-04: Generador Predefinido "Mapa del Mundo"
 - Botón dedicado que genera un mapamundi detallado respetando la oposición geográfica real:
@@ -41,8 +42,8 @@ Proveer una herramienta web interactiva que permita a cualquier usuario modelar 
 - **Auto-guardado en Navegador:** Cada cambio en el diseño, dimensiones, zoom o movimientos se serializa automáticamente en `localStorage` para restaurar el estado exacto al volver a abrir la página.
 - **Exportación/Importación Manual:** Botón **Guardar Archivo** para descargar el estado completo en formato `.json` y botón **Cargar Archivo** para restaurar diseños previamente guardados en el dispositivo.
 
-### RF-06: Solucionador automático desde la vista 3D
-1. **Activación:** Al hacer clic en el botón **Resolver y visualizar en 3D** del encabezado, se toma automáticamente el estado actual de las seis caras visibles.
+### RF-06: Solución paso a paso
+1. **Activación:** El botón **Solución paso a paso** del encabezado resuelve el estado actual de las seis caras; desde la pantalla de armado también puede resolverse la distribución hecha en la bandeja.
 2. **Resolución Automática e Híbrida:**
    - Si el tablero coincide con el estado actual del cubo, invierte el historial registrado de giros. La inversión resuelve mezclas conocidas de 2×2 a 40×40 y conserva los diseños de pixel art.
    - Si el estado fue armado manualmente y no coincide con el estado actual, usa Kociemba (`cubejs` 1.3.2) para calcular soluciones de cubos estándar 2×2 o 3×3.
@@ -55,6 +56,14 @@ Proveer una herramienta web interactiva que permita a cualquier usuario modelar 
 4. **Límites:** Los estados armados manualmente con pixel art no se convierten a colores estándar. Tampoco se resuelven manualmente estados 4×4 o mayores; en esos tamaños solo se invierte un historial conocido de giros de la aplicación.
 5. **Inicialización local:** Los archivos de `cubejs` se distribuyen bajo licencia MIT en `vendor/cubejs/`. Las tablas de Kociemba se inicializan al primer uso del solucionador manual y no requieren una conexión de red.
 
+### RF-07: Pantalla de armado y vista 3D en vivo
+- El botón **Terminar** abre una pantalla adicional con las casillas grises de una cara, un selector de cara y una bandeja con todos los segmentos diseñados.
+- El usuario coloca cada segmento seleccionándolo y haciendo clic en una casilla, o arrastrándolo directamente al tablero. Puede girar la ficha seleccionada y reemplazar una ya colocada.
+- Una vista 3D refleja inmediatamente los segmentos asignados en las seis caras; permite orbitar con el botón derecho y desplazar con el central.
+- El botón **Resolver paso a paso** valida el armado y reutiliza el solucionador existente. Los controles permiten avanzar, retroceder, pausar y continuar.
+- **Terminar y volver a creación** devuelve al editor y conserva el diseño. La bandeja se regenera si cambia el diseño o las dimensiones.
+- La bandeja muestra los segmentos de forma virtualizada para evitar crear miles de elementos gráficos a la vez en cubos grandes.
+
 ---
 
 ## 3. Estructura de Datos (`state`)
@@ -66,6 +75,8 @@ Proveer una herramienta web interactiva que permita a cualquier usuario modelar 
   "activeColor": "#2e8b57",
   "viewMode": "3D",
   "zoom": 1,
+  "panX": 0,
+  "panY": 0,
   "rotX": -0.45,
   "rotY": 0.65,
   "faces": {

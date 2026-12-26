@@ -27,6 +27,7 @@ function createElement(id = '') {
   return {
     id,
     style: {},
+    dataset: {},
     classList: { add() {}, contains() { return false; }, remove() {} },
     children: [],
     addEventListener() {},
@@ -34,6 +35,10 @@ function createElement(id = '') {
     contains() { return false; },
     getContext() { return canvasContext; },
     getBoundingClientRect() { return { left: 0, top: 0, width: 660, height: 540 }; },
+    setAttribute() {},
+    clientWidth: 660,
+    clientHeight: 540,
+    scrollTop: 0,
     width: 660,
     height: 540
   };
@@ -141,6 +146,20 @@ for (const token of state.moveHistory.slice().reverse().map(inverseMove)) {
 assert.equal(vm.runInContext(`facesMatch(state.faces, ${JSON.stringify(originalLargeCube)})`, app), true,
   'history inversion should restore arbitrary larger image cubes');
 
+setSolidCube(2);
+const assemblySource = vm.runInContext('cloneFaces(state.faces)', app);
+vm.runInContext('initializeAssembly()', app);
+assert.equal(vm.runInContext('getAssemblyFaces().F[0][0]', app), '#94a3b8',
+  'unassigned assembly cells should remain gray');
+vm.runInContext('placeTileAt(0, "U_0")', app);
+assert.equal(vm.runInContext('getAssemblyFaces().F[0][0]', app), colors.U,
+  'placing a source segment should update the selected face');
+vm.runInContext('copyCreationStateToAssembly()', app);
+assert.equal(vm.runInContext('allTilesPool.length === 24 && allTilesPool.every(tile => tile.used)', app), true,
+  'copying the creation state should place every segment');
+assert.equal(vm.runInContext(`facesMatch(getAssemblyFaces(), ${JSON.stringify(assemblySource)})`, app), true,
+  'copying the creation state should preserve every face');
+
 async function testAutomaticPlayback() {
   vm.runInContext(`(() => {
     state.N = 4;
@@ -172,7 +191,7 @@ async function testAutomaticPlayback() {
 }
 
 testAutomaticPlayback().then(() => {
-  console.log('Solver tests passed: face notation, 2×2/3×3 color solving, invalid-state rejection, large-cube history inversion, and animated playback.');
+  console.log('Solver tests passed: face notation, 2×2/3×3 color solving, assembly placement, invalid-state rejection, large-cube history inversion, and animated playback.');
 }).catch(error => {
   console.error(error);
   process.exitCode = 1;
