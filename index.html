@@ -171,6 +171,11 @@
       text-align: center;
       margin-top: 8px;
     }
+    .solution-controls {
+      width: min(100%, 660px);
+      margin: 0 0 12px;
+    }
+    .solution-controls .row { flex-wrap: wrap; }
     /* Modal / Pantalla de Terminar y Armado */
     .overlay {
       position: fixed;
@@ -258,7 +263,7 @@
     <button id="btnSaveFile">💾 Guardar Archivo</button>
     <button id="btnLoadFile">📂 Cargar Archivo</button>
     <input type="file" id="fileInput" accept=".json" style="display:none" />
-    <button class="success" id="btnFinish">✅ Terminar</button>
+    <button class="success" id="btnStartSolve" title="Resolver automáticamente el estado actual y visualizarlo en 3D">🚀 Resolver y visualizar en 3D</button>
   </div>
 </header>
 
@@ -325,6 +330,24 @@
       <button class="primary" id="tab3D">🧊 Vista 3D Interactiva (Pintar y Girar)</button>
       <button id="tabNet">📐 Vista Plana (6 Caras)</button>
     </div>
+    <div class="move-box solution-controls" id="solverPanel" style="display:none;">
+      <div>Solución (<span id="stepCounter">0/0</span>)</div>
+      <div class="move-badge" id="currentMoveText">Listo</div>
+      <div id="moveExplanation" style="font-size:0.85rem; color:var(--muted); margin-bottom:8px;"></div>
+      <div class="row">
+        <label for="solveSpeed">Velocidad por movimiento:</label>
+        <input type="range" id="solveSpeed" min="150" max="1500" step="50" value="500" />
+        <output id="solveSpeedLabel" for="solveSpeed">500 ms</output>
+      </div>
+      <div class="hint" style="margin:4px 0 8px;">La reproducción inicia automáticamente sobre el cubo 3D.</div>
+      <div style="display:flex; justify-content:center; gap:10px; flex-wrap:wrap;">
+        <button id="btnPrevStep">⏮️ Anterior</button>
+        <button class="primary" id="btnPlayPause">⏸️ Pausar</button>
+        <button id="btnNextStep">Siguiente Paso ⏭️</button>
+        <button class="danger" id="btnStopSolve">Detener</button>
+      </div>
+      <div id="solverStatus" class="hint" role="status" aria-live="polite"></div>
+    </div>
     <canvas id="mainCanvas" width="660" height="540"></canvas>
     <div class="hint" id="canvasHint">
       Toca o arrastra sobre una ficha para pintar píxeles. Arrastra fuera del cubo en 3D para rotar la cámara.
@@ -332,50 +355,8 @@
   </section>
 </main>
 
-<!-- PANTALLA DE TERMINAR (COLOCACIÓN DE FICHAS Y SOLUCIONADOR) -->
-<!-- PANTALLA DE TERMINAR / ARMADO -->
-<div class="overlay" id="finishOverlay">
-  <div class="overlay-header">
-    <div>
-      <strong style="font-size:1.1rem; color:var(--accent-2);">🧩 Modo de Armado y Solución</strong>
-      <div style="font-size:0.82rem; color:var(--muted);">
-        Selecciona una ficha de la bandeja, gírala si es necesario y colócala en la casilla donde está en tu cubo mezclado.
-      </div>
-    </div>
-    <div class="toolbar">
-      <button id="btnRotateSelected">🔄 Girar Ficha 90° (<span id="rotLabel">0°</span>)</button>
-      <button class="warn" id="btnAutoFillScramble">⚡ Copiar Estado Actual</button>
-      <button class="success" id="btnStartSolve">🚀 Resolver Paso a Paso</button>
-      <button class="danger" id="btnBackToEdit">⬅️ Volver a Editar</button>
-    </div>
-  </div>
-
-  <div class="setup-layout">
-    <div class="group">
-      <h3>1. Tablero del Cubo Mezclado (Toca una casilla)</h3>
-      <div id="faceSelector" style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px;"></div>
-      <div style="display:flex; justify-content:center;">
-        <canvas id="setupCanvas" width="340" height="340"></canvas>
-      </div>
-    </div>
-
-    <div class="group">
-      <h3>2. Bandeja de Todas tus Fichas</h3>
-      <div class="tray" id="tileTray"></div>
-
-      <div class="move-box" id="solverPanel" style="display:none;">
-        <div>Movimiento sugerido (<span id="stepCounter">0/0</span>):</div>
-        <div class="move-badge" id="currentMoveText">Listo</div>
-        <div id="moveExplanation" style="font-size:0.85rem; color:var(--muted); margin-bottom:8px;"></div>
-        <div style="display:flex; justify-content:center; gap:10px;">
-          <button id="btnPrevStep">⏮️ Anterior</button>
-          <button class="primary" id="btnNextStep">Siguiente Paso ⏭️</button>
-        </div>
-      </div>
-    </div>
-  </div>
-</div>
-
+<script src="./vendor/cubejs/cube.js"></script>
+<script src="./vendor/cubejs/solve.js"></script>
 <script>
 const FACES = ['U', 'D', 'F', 'B', 'L', 'R'];
 const FACE_NAMES = {
@@ -641,9 +622,11 @@ function rotateTilePixelsCW(tile, P) {
 }
 
 function rotateLayer(face, times = 1, record = true) {
+  if (solverLocked && !applyingSolution) return;
   const N = state.N;
   const P = state.P;
-  for (let t = 0; t < times; t++) {
+  const turnCount = ((Math.trunc(times) % 4) + 4) % 4;
+  for (let t = 0; t < turnCount; t++) {
     state.faces[face] = rotateMatrixCW(state.faces[face], N).map(tile => rotateTilePixelsCW(tile, P));
     const idxTop = Array.from({ length: N }, (_, i) => i);
     const idxBot = Array.from({ length: N }, (_, i) => (N - 1) * N + i);
@@ -707,7 +690,7 @@ function rotateLayer(face, times = 1, record = true) {
     }
     if (record) state.moveHistory.push(face);
   }
-  saveToLocalStorage();
+  if (!(solverLocked && applyingSolution)) saveToLocalStorage();
   draw();
 }
 
@@ -720,8 +703,35 @@ document.getElementById('btnQuickScramble').onclick = () => {
 
 let projectedPolys = [];
 let lastSelectedTile = { face: 'F', tileIdx: 0 };
+let activeTurn = null;
+const MOVE_NORMALS = {
+  U: [0, -1, 0],
+  D: [0, 1, 0],
+  F: [0, 0, 1],
+  B: [0, 0, -1],
+  R: [1, 0, 0],
+  L: [-1, 0, 0]
+};
 
 function project3D(x, y, z) {
+  if (activeTurn) {
+    const normal = MOVE_NORMALS[activeTurn.face];
+    const dot = x * normal[0] + y * normal[1] + z * normal[2];
+    if (dot > 0.999999) {
+      const angle = -activeTurn.turns * Math.PI * 0.5 * activeTurn.progress;
+      const cos = Math.cos(angle), sin = Math.sin(angle);
+      const crossX = normal[1] * z - normal[2] * y;
+      const crossY = normal[2] * x - normal[0] * z;
+      const crossZ = normal[0] * y - normal[1] * x;
+      const axisScale = dot * (1 - cos);
+      const rotatedX = x * cos + crossX * sin + normal[0] * axisScale;
+      const rotatedY = y * cos + crossY * sin + normal[1] * axisScale;
+      const rotatedZ = z * cos + crossZ * sin + normal[2] * axisScale;
+      x = rotatedX;
+      y = rotatedY;
+      z = rotatedZ;
+    }
+  }
   const cosY = Math.cos(state.rotY), sinY = Math.sin(state.rotY);
   const cosX = Math.cos(state.rotX), sinX = Math.sin(state.rotX);
   let x1 = x * cosY - z * sinY;
@@ -760,7 +770,7 @@ function draw() {
     }).sort((a, b) => a.z - b.z);
 
     for (const item of faceOrder) {
-      if (item.z < -0.15) continue;
+      if (!activeTurn && item.z < -0.15) continue;
       const f = item.f;
       for (let tr = 0; tr < N; tr++) {
         for (let tc = 0; tc < N; tc++) {
@@ -892,9 +902,11 @@ let dragMode = null;
 let lastMouse = { x: 0, y: 0 };
 
 function tryPaintAt(x, y) {
+  if (solverLocked) return false;
   for (let i = projectedPolys.length - 1; i >= 0; i--) {
     const poly = projectedPolys[i];
     if (pointInPoly(x, y, poly.pts)) {
+      state.moveHistory = [];
       state.faces[poly.face][poly.tileIdx][poly.pixIdx] = state.activeColor;
       lastSelectedTile = { face: poly.face, tileIdx: poly.tileIdx };
       saveToLocalStorage();
@@ -936,6 +948,7 @@ window.addEventListener('pointerup', () => {
 
 document.getElementById('btnFillTile').onclick = () => {
   const { face, tileIdx } = lastSelectedTile;
+  state.moveHistory = [];
   state.faces[face][tileIdx].fill(state.activeColor);
   saveToLocalStorage();
   draw();
@@ -973,262 +986,372 @@ document.getElementById('fileInput').onchange = (e) => {
   reader.readAsText(file);
 };
 
-// LÓGICA DE PANTALLA TERMINAR
-const finishOverlay = document.getElementById('finishOverlay');
-const setupCanvas = document.getElementById('setupCanvas');
-const sctx = setupCanvas.getContext('2d');
-const tileTray = document.getElementById('tileTray');
-let setupFace = 'F';
-let allTilesPool = [];
-let placedGrid = {};
-let selectedPoolId = null;
-let selectedRotation = 0;
+// LÓGICA DEL SOLUCIONADOR
 let solveSteps = [];
 let currentStepIdx = 0;
+let playbackIsPlaying = false;
+let playbackIsAnimating = false;
+let playbackStopRequested = false;
+let solverLocked = false;
+let applyingSolution = false;
+let solverSnapshot = null;
+let solutionTimer = null;
+let solverControlStates = null;
 
-function getRotatedPixels(pixels, P, rot) {
-  let res = [...pixels];
-  for (let r = 0; r < (rot % 4); r++) {
-    res = rotateTilePixelsCW(res, P);
-  }
-  return res;
+function cloneFaces(faces) {
+  const copy = {};
+  for (const face of FACES) copy[face] = faces[face].map(tile => [...tile]);
+  return copy;
 }
 
-function renderTileToCanvas(pixels, P, size) {
-  const c = document.createElement('canvas');
-  c.width = size;
-  c.height = size;
-  const cx = c.getContext('2d');
-  const ps = size / P;
-  for (let r = 0; r < P; r++) {
-    for (let col = 0; col < P; col++) {
-      cx.fillStyle = pixels[r * P + col];
-      cx.fillRect(col * ps, r * ps, ps + 0.5, ps + 0.5);
-    }
-  }
-  return c;
+function facesMatch(left, right) {
+  return FACES.every(face => left[face].length === right[face].length &&
+    left[face].every((tile, index) => tile.length === right[face][index].length &&
+      tile.every((pixel, pixelIndex) => pixel === right[face][index][pixelIndex])));
 }
 
-document.getElementById('btnFinish').onclick = () => {
-  const N = state.N;
-  allTilesPool = [];
-  placedGrid = {};
-  for (const f of FACES) {
-    placedGrid[f] = new Array(N * N).fill(null);
-    for (let i = 0; i < N * N; i++) {
-      allTilesPool.push({
-        id: `${f}_${i}`,
-        origFace: f,
-        origIdx: i,
-        pixels: [...state.faces[f][i]],
-        used: false
-      });
-    }
-  }
-  selectedPoolId = allTilesPool[0] ? allTilesPool[0].id : null;
-  selectedRotation = 0;
-  document.getElementById('rotLabel').textContent = '0°';
-  document.getElementById('solverPanel').style.display = 'none';
-  finishOverlay.classList.add('open');
-  renderFaceSelector();
-  renderTray();
-  drawSetupBoard();
-};
 
-document.getElementById('btnBackToEdit').onclick = () => {
-  finishOverlay.classList.remove('open');
-};
-
-function renderFaceSelector() {
-  const el = document.getElementById('faceSelector');
-  el.innerHTML = '';
-  for (const f of FACES) {
-    const b = document.createElement('button');
-    b.textContent = FACE_NAMES[f];
-    if (setupFace === f) b.classList.add('primary');
-    b.onclick = () => {
-      setupFace = f;
-      renderFaceSelector();
-      drawSetupBoard();
-    };
-    el.appendChild(b);
-  }
-}
-
-function renderTray() {
-  tileTray.innerHTML = '';
-  allTilesPool.forEach(item => {
-    const div = document.createElement('div');
-    div.className = 'tray-item' + (item.id === selectedPoolId ? ' selected' : '') + (item.used ? ' used' : '');
-    const rotPix = item.id === selectedPoolId ? getRotatedPixels(item.pixels, state.P, selectedRotation) : item.pixels;
-    div.appendChild(renderTileToCanvas(rotPix, state.P, 46));
-    div.onclick = () => {
-      selectedPoolId = item.id;
-      selectedRotation = 0;
-      document.getElementById('rotLabel').textContent = '0°';
-      renderTray();
-    };
-    tileTray.appendChild(div);
-  });
-}
-
-document.getElementById('btnRotateSelected').onclick = () => {
-  selectedRotation = (selectedRotation + 1) % 4;
-  document.getElementById('rotLabel').textContent = `${selectedRotation * 90}°`;
-  renderTray();
-};
-
-function drawSetupBoard() {
-  const N = state.N;
-  const P = state.P;
-  sctx.clearRect(0, 0, setupCanvas.width, setupCanvas.height);
-  const pad = 20;
-  const boardSize = setupCanvas.width - pad * 2;
-  const cell = boardSize / N;
-
-  for (let r = 0; r < N; r++) {
-    for (let c = 0; c < N; c++) {
-      const idx = r * N + c;
-      const x = pad + c * cell;
-      const y = pad + r * cell;
-      const placed = placedGrid[setupFace][idx];
-
-      if (placed) {
-        const ps = cell / P;
-        for (let pr = 0; pr < P; pr++) {
-          for (let pc = 0; pc < P; pc++) {
-            sctx.fillStyle = placed.pixels[pr * P + pc];
-            sctx.fillRect(x + pc * ps, y + pr * ps, ps + 0.5, ps + 0.5);
-          }
-        }
-      } else {
-        sctx.fillStyle = '#1e293b';
-        sctx.fillRect(x, y, cell, cell);
-        sctx.fillStyle = '#64748b';
-        sctx.font = '12px sans-serif';
-        sctx.fillText('Vacío', x + cell * 0.25, y + cell * 0.55);
-      }
-      sctx.strokeStyle = '#020617';
-      sctx.lineWidth = 3;
-      sctx.strokeRect(x, y, cell, cell);
-    }
-  }
-}
-
-setupCanvas.addEventListener('click', (e) => {
-  const rect = setupCanvas.getBoundingClientRect();
-  const x = (e.clientX - rect.left) * (setupCanvas.width / rect.width);
-  const y = (e.clientY - rect.top) * (setupCanvas.height / rect.height);
-  const pad = 20;
-  const cell = (setupCanvas.width - pad * 2) / state.N;
-  const c = Math.floor((x - pad) / cell);
-  const r = Math.floor((y - pad) / cell);
-  if (r < 0 || r >= state.N || c < 0 || c >= state.N) return;
-  const idx = r * state.N + c;
-
-  const existing = placedGrid[setupFace][idx];
-  if (existing && !selectedPoolId) {
-    existing.rotation = (existing.rotation + 1) % 4;
-    existing.pixels = getRotatedPixels(existing.rawPixels, state.P, existing.rotation);
-    drawSetupBoard();
-    return;
-  }
-
-  if (existing) {
-    const oldItem = allTilesPool.find(t => t.id === existing.poolId);
-    if (oldItem) oldItem.used = false;
-  }
-
-  const chosen = allTilesPool.find(t => t.id === selectedPoolId && !t.used);
-  if (!chosen) return;
-
-  chosen.used = true;
-  placedGrid[setupFace][idx] = {
-    poolId: chosen.id,
-    origFace: chosen.origFace,
-    origIdx: chosen.origIdx,
-    rawPixels: [...chosen.pixels],
-    rotation: selectedRotation,
-    pixels: getRotatedPixels(chosen.pixels, state.P, selectedRotation)
+function parseMove(token) {
+  const match = /^([UDFBRL])([2']?)$/.exec(token);
+  if (!match) return null;
+  return {
+    face: match[1],
+    turns: match[2] === "'" ? -1 : match[2] === "2" ? 2 : 1,
+    code: token
   };
+}
 
-  const nextFree = allTilesPool.find(t => !t.used);
-  selectedPoolId = nextFree ? nextFree.id : null;
-  selectedRotation = 0;
-  document.getElementById('rotLabel').textContent = '0°';
-  renderTray();
-  drawSetupBoard();
-});
+function inverseMove(token) {
+  const move = parseMove(token);
+  if (!move) return null;
+  return parseMove(move.turns === 2 ? `${move.face}2` : move.turns === 1 ? `${move.face}'` : move.face);
+}
 
-document.getElementById('btnAutoFillScramble').onclick = () => {
-  const N = state.N;
-  for (const f of FACES) {
-    for (let i = 0; i < N * N; i++) {
-      const item = allTilesPool.find(t => t.origFace === f && t.origIdx === i);
-      if (item) {
-        item.used = true;
-        placedGrid[f][i] = {
-          poolId: item.id,
-          origFace: f,
-          origIdx: i,
-          rawPixels: [...item.pixels],
-          rotation: 0,
-          pixels: [...item.pixels]
-        };
+function describeMove(move) {
+  const direction = move.turns === 2 ? '180°' : move.turns < 0 ? '90° en sentido antihorario' : '90° en sentido horario';
+  return `Gira la cara ${FACE_NAMES[move.face]} ${direction}.`;
+}
+
+function isPermutation(values, length) {
+  return Array.isArray(values) && values.length === length &&
+    values.every(value => Number.isInteger(value) && value >= 0 && value < length) &&
+    new Set(values).size === length;
+}
+
+function permutationParity(values) {
+  let parity = 0;
+  for (let i = 0; i < values.length; i++) {
+    for (let j = i + 1; j < values.length; j++) {
+      if (values[i] > values[j]) parity ^= 1;
+    }
+  }
+  return parity;
+}
+
+function getColorCube(faces) {
+  if (state.N !== 2 && state.N !== 3) return null;
+  const colors = {};
+  for (const face of FACES) {
+    const reference = state.N === 2 ? state.faces[face] : null;
+    const referenceColor = reference ? reference[0][0].toLowerCase() : null;
+    if (reference && reference.some(tile => tile.some(pixel => pixel.toLowerCase() !== referenceColor))) return null;
+    for (const tile of faces[face]) {
+      if (!tile.length || tile.some(pixel => pixel.toLowerCase() !== tile[0].toLowerCase())) return null;
+    }
+    colors[face] = state.N === 2 ? referenceColor : faces[face][4][0].toLowerCase();
+  }
+
+  const colorToFace = new Map(Object.entries(colors).map(([face, color]) => [color, face]));
+  if (colorToFace.size !== 6) return null;
+  const counts = new Map();
+  const facelets = [];
+  for (const face of ['U', 'R', 'F', 'D', 'L', 'B']) {
+    for (const tile of faces[face]) {
+      const color = tile[0].toLowerCase();
+      const code = colorToFace.get(color);
+      if (!code) return null;
+      counts.set(code, (counts.get(code) || 0) + 1);
+      facelets.push(code);
+    }
+  }
+  const stickersPerColor = state.N === 2 ? 4 : 9;
+  if ([...counts.values()].some(count => count !== stickersPerColor)) return null;
+
+  if (state.N === 2) {
+    const expanded = Array.from({ length: 54 }, (_, index) => ['U', 'R', 'F', 'D', 'L', 'B'][Math.floor(index / 9)]);
+    const offsets = { U: 0, R: 9, F: 18, D: 27, L: 36, B: 45 };
+    for (let faceIndex = 0; faceIndex < 6; faceIndex++) {
+      const face = ['U', 'R', 'F', 'D', 'L', 'B'][faceIndex];
+      for (let tileIndex = 0; tileIndex < 4; tileIndex++) {
+        const row = Math.floor(tileIndex / 2);
+        const column = tileIndex % 2;
+        expanded[offsets[face] + row * 6 + column * 2] = facelets[faceIndex * 4 + tileIndex];
       }
     }
-  }
-  selectedPoolId = null;
-  renderTray();
-  drawSetupBoard();
-};
-
-document.getElementById('btnStartSolve').onclick = () => {
-  const inverseMove = {
-    U: { code: "U'", desc: "Gira la cara SUPERIOR (Groenlandia) 90° en sentido antihorario." },
-    D: { code: "D'", desc: "Gira la cara INFERIOR (Antártida) 90° en sentido antihorario." },
-    F: { code: "F'", desc: "Gira la cara FRONTAL (América) 90° en sentido antihorario." },
-    B: { code: "B'", desc: "Gira la cara TRASERA (Asia) 90° en sentido antihorario." },
-    R: { code: "R'", desc: "Gira la cara DERECHA (África/Europa) 90° en sentido antihorario." },
-    L: { code: "L'", desc: "Gira la cara IZQUIERDA (Pacífico) 90° en sentido antihorario." }
-  };
-
-  if (state.moveHistory.length > 0) {
-    solveSteps = [...state.moveHistory].reverse().map(m => inverseMove[m]);
-  } else {
-    solveSteps = [
-      { code: "Paso 1: Centros", desc: "Agrupa los centros de Antártida (abajo) y Groenlandia (arriba)." },
-      { code: "Paso 2: Continentes", desc: "Arma los centros laterales: América al frente, Asia atrás, África a la derecha y Pacífico a la izquierda." },
-      { code: "Paso 3: Aristas", desc: "Empareja las costas y bordes de cada continente sin desarmar los centros." },
-      { code: "Paso 4: 3×3 Final", desc: "Resuelve las esquinas y capas exteriores como un 3×3 tradicional." }
-    ];
+    const cornerParityCube = Cube.fromString(expanded.join(''));
+    if (permutationParity(cornerParityCube.toJSON().cp) === 1) {
+      expanded[offsets.R + 1] = 'F';
+      expanded[offsets.F + 1] = 'R';
+    }
+    facelets.splice(0, facelets.length, ...expanded);
   }
 
-  currentStepIdx = 0;
-  document.getElementById('solverPanel').style.display = 'block';
-  updateSolverUI();
-};
+  const cube = Cube.fromString(facelets.join(''));
+  const coordinates = cube.toJSON();
+  if (!isPermutation(coordinates.cp, 8) || !isPermutation(coordinates.ep, 12) ||
+      coordinates.co.some(value => !Number.isInteger(value) || value < 0 || value > 2) ||
+      coordinates.eo.some(value => !Number.isInteger(value) || value < 0 || value > 1) ||
+      coordinates.center.some((value, index) => value !== index) ||
+      coordinates.co.reduce((sum, value) => sum + value, 0) % 3 !== 0 ||
+      coordinates.eo.reduce((sum, value) => sum + value, 0) % 2 !== 0 ||
+      permutationParity(coordinates.cp) !== permutationParity(coordinates.ep)) {
+    throw new Error('El armado contiene una combinación de piezas físicamente imposible.');
+  }
+  return cube;
+}
+
+function setSolverLock(locked) {
+  if (locked === solverLocked) return;
+  solverLocked = locked;
+  const controls = [...document.querySelectorAll('main button, main input')]
+    .filter(control => !document.getElementById('solverPanel').contains(control));
+  if (locked) {
+    solverControlStates = new Map(controls.map(control => [control, control.disabled]));
+    controls.forEach(control => { control.disabled = true; });
+  } else if (solverControlStates) {
+    solverControlStates.forEach((wasDisabled, control) => { control.disabled = wasDisabled; });
+    solverControlStates = null;
+  }
+}
 
 function updateSolverUI() {
   const total = solveSteps.length;
   const step = solveSteps[currentStepIdx];
-  document.getElementById('stepCounter').textContent = `${currentStepIdx + 1}/${total}`;
-  document.getElementById('currentMoveText').textContent = step ? step.code : '¡Armado!';
-  document.getElementById('moveExplanation').textContent = step ? step.desc : '';
+  document.getElementById('stepCounter').textContent = `${currentStepIdx}/${total}`;
+  document.getElementById('currentMoveText').textContent = step ? step.code : '¡Resuelto!';
+  document.getElementById('moveExplanation').textContent = step ? describeMove(step) : 'El cubo regresó a su estado objetivo.';
+  document.getElementById('btnPlayPause').textContent = playbackIsPlaying ? '⏸️ Pausar' : '▶️ Continuar';
+  document.getElementById('btnPrevStep').disabled = currentStepIdx === 0 || playbackIsAnimating;
+  document.getElementById('btnNextStep').disabled = currentStepIdx >= total || playbackIsAnimating;
+  if (currentStepIdx >= total) {
+    playbackIsPlaying = false;
+    document.getElementById('btnPlayPause').disabled = true;
+    document.getElementById('solverStatus').textContent = 'Resolución completada.';
+    document.getElementById('btnStopSolve').textContent = 'Volver al armado';
+    state.moveHistory = [];
+    saveToLocalStorage();
+    setSolverLock(false);
+  } else {
+    document.getElementById('btnPlayPause').disabled = false;
+  }
 }
 
-document.getElementById('btnNextStep').onclick = () => {
-  if (currentStepIdx < solveSteps.length - 1) {
-    currentStepIdx++;
-    updateSolverUI();
-  }
-};
+function hasUniformTiles(faces) {
+  return FACES.every(face => faces[face].every(tile => tile.every(pixel => pixel === tile[0])));
+}
 
-document.getElementById('btnPrevStep').onclick = () => {
-  if (currentStepIdx > 0) {
-    currentStepIdx--;
-    updateSolverUI();
+function animateMove(move, reverse = false) {
+  const turns = reverse ? -move.turns : move.turns;
+  const duration = Number(document.getElementById('solveSpeed').value);
+  const applyMove = () => {
+    applyingSolution = true;
+    rotateLayer(move.face, ((turns % 4) + 4) % 4, false);
+    applyingSolution = false;
+  };
+  if (!hasUniformTiles(solverSnapshot.faces)) {
+    return new Promise(resolve => {
+      setTimeout(() => {
+        if (playbackStopRequested) {
+          resolve(false);
+          return;
+        }
+        applyMove();
+        resolve(true);
+      }, duration);
+    });
   }
+  return new Promise(resolve => {
+    const startedAt = performance.now();
+    const animateFrame = now => {
+      if (playbackStopRequested) {
+        activeTurn = null;
+        draw();
+        resolve(false);
+        return;
+      }
+      activeTurn = {
+        face: move.face,
+        turns,
+        progress: Math.min(1, (now - startedAt) / duration)
+      };
+      draw();
+      if (activeTurn.progress < 1) {
+        requestAnimationFrame(animateFrame);
+        return;
+      }
+      activeTurn = null;
+      applyMove();
+      resolve(true);
+    };
+    requestAnimationFrame(animateFrame);
+  });
+}
+
+async function runNextMove(reverse = false) {
+  if (playbackIsAnimating) return false;
+  const index = reverse ? currentStepIdx - 1 : currentStepIdx;
+  if (index < 0 || index >= solveSteps.length) return false;
+  playbackIsAnimating = true;
+  updateSolverUI();
+  const completed = await animateMove(solveSteps[index], reverse);
+  playbackIsAnimating = false;
+  if (!completed) {
+    if (playbackStopRequested) restoreSolutionStart();
+    return false;
+  }
+  currentStepIdx += reverse ? -1 : 1;
+  updateSolverUI();
+  return true;
+}
+
+function scheduleNextMove() {
+  if (!playbackIsPlaying || currentStepIdx >= solveSteps.length) return;
+  solutionTimer = setTimeout(async () => {
+    const completed = await runNextMove();
+    if (completed) scheduleNextMove();
+  }, 0);
+}
+
+function beginSolution(steps, faces, method, restoreFaces = state.faces, restoreHistory = state.moveHistory) {
+  solveSteps = steps;
+  currentStepIdx = 0;
+  playbackStopRequested = false;
+  playbackIsPlaying = steps.length > 0;
+  solverSnapshot = { faces: cloneFaces(restoreFaces), history: [...restoreHistory] };
+  state.faces = cloneFaces(faces);
+  state.viewMode = '3D';
+  document.getElementById('tab3D').classList.add('primary');
+  document.getElementById('tabNet').classList.remove('primary');
+  const solverPanel = document.getElementById('solverPanel');
+  solverPanel.style.display = 'block';
+  if (typeof solverPanel.setAttribute === 'function') {
+    solverPanel.setAttribute('aria-live', 'polite');
+  }
+  document.getElementById('btnStopSolve').disabled = false;
+  document.getElementById('btnStopSolve').textContent = 'Detener';
+  document.getElementById('solverStatus').textContent = steps.length
+    ? `${method} Reproducción automática iniciada.`
+    : `${method} El cubo ya está resuelto.`;
+  setSolverLock(true);
+  saveToLocalStorage();
+  draw();
+  updateSolverUI();
+  if (typeof mainCanvas.scrollIntoView === 'function') {
+    mainCanvas.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+  if (steps.length) scheduleNextMove();
+}
+
+function restoreSolutionStart() {
+  if (!solverSnapshot) return;
+  state.faces = cloneFaces(solverSnapshot.faces);
+  state.moveHistory = [...solverSnapshot.history];
+  state.viewMode = '3D';
+  saveToLocalStorage();
+  draw();
+  document.getElementById('solverPanel').style.display = 'none';
+  document.getElementById('btnStopSolve').textContent = 'Detener';
+  setSolverLock(false);
+  playbackStopRequested = false;
+}
+
+function startSolve() {
+  const assembled = cloneFaces(state.faces);
+  state.viewMode = '3D';
+  document.getElementById('tab3D').classList.add('primary');
+  document.getElementById('tabNet').classList.remove('primary');
+  draw();
+
+  if (state.moveHistory.length) {
+    const steps = state.moveHistory.slice().reverse().map(inverseMove);
+    if (steps.some(step => !step)) {
+      alert('El historial de movimientos no tiene un formato válido.');
+      return;
+    }
+    beginSolution(steps, assembled, 'Solución exacta: inversión del historial de mezcla.');
+    return;
+  }
+
+  let cube;
+  try {
+    cube = getColorCube(assembled);
+  } catch (error) {
+    alert(error.message);
+    return;
+  }
+  if (!cube) {
+    alert(state.N > 3
+      ? 'La resolución automática de estados armados manualmente está disponible para cubos 2×2 y 3×3 de colores sólidos. Para tamaños mayores, mezcla el cubo desde la aplicación y se invertirá su historial exacto.'
+      : `El algoritmo ${state.N}×${state.N} requiere fichas de color sólido, seis colores de cara distintos y ${state.N === 2 ? 'cuatro' : 'nueve'} fichas de cada color.`);
+    return;
+  }
+
+  const solveButton = document.getElementById('btnStartSolve');
+  solveButton.disabled = true;
+  const prepMessage = 'Preparando las tablas del solucionador; esto puede tardar unos segundos la primera vez.';
+  document.getElementById('solverStatus').textContent = prepMessage;
+  setTimeout(() => {
+    try {
+      if (!Cube.solverInitialized) {
+        Cube.initSolver();
+        Cube.solverInitialized = true;
+      }
+      const algorithm = cube.solve();
+      const verification = new Cube(cube.toJSON()).move(algorithm);
+      if (!verification.isSolved()) throw new Error('No se pudo verificar la solución calculada.');
+      const steps = algorithm.trim().split(/\s+/).filter(Boolean).map(parseMove);
+      if (steps.some(step => !step)) throw new Error('El solucionador devolvió un movimiento no compatible.');
+      const method = state.N === 2
+        ? 'Solución 2×2 calculada con Kociemba sobre una representación 3×3 equivalente.'
+        : 'Solución 3×3 calculada con Kociemba (cubejs).';
+      const restoreFaces = cloneFaces(state.faces);
+      const restoreHistory = [...state.moveHistory];
+      state.moveHistory = [];
+      beginSolution(steps, assembled, method, restoreFaces, restoreHistory);
+    } catch (error) {
+      alert(`No se pudo resolver este estado: ${error.message}`);
+      document.getElementById('solverStatus').textContent = 'No se pudo validar el estado del cubo.';
+    } finally {
+      solveButton.disabled = false;
+    }
+  }, 40);
+}
+
+document.getElementById('btnStartSolve').onclick = startSolve;
+document.getElementById('solveSpeed').oninput = event => {
+  document.getElementById('solveSpeedLabel').textContent = `${event.target.value} ms`;
+};
+document.getElementById('btnPlayPause').onclick = () => {
+  playbackIsPlaying = !playbackIsPlaying;
+  updateSolverUI();
+  if (playbackIsPlaying) scheduleNextMove();
+  else clearTimeout(solutionTimer);
+};
+document.getElementById('btnNextStep').onclick = async () => {
+  playbackIsPlaying = false;
+  clearTimeout(solutionTimer);
+  await runNextMove();
+};
+document.getElementById('btnPrevStep').onclick = async () => {
+  playbackIsPlaying = false;
+  clearTimeout(solutionTimer);
+  await runNextMove(true);
+};
+document.getElementById('btnStopSolve').onclick = () => {
+  playbackIsPlaying = false;
+  clearTimeout(solutionTimer);
+  playbackStopRequested = true;
+  if (!playbackIsAnimating) restoreSolutionStart();
 };
 
 draw();

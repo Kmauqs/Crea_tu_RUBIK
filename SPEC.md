@@ -1,7 +1,7 @@
 # SPEC.md — Especificaciones Técnicas y Funcionales
 **Proyecto:** Rubik Pixel Studio & Solver  
 **Versión:** 1.0.0  
-**Arquitectura:** Single-Page Application (SPA) autocontenida en HTML5, CSS3 y Vanilla JavaScript (`index.html`).
+**Arquitectura:** Single-Page Application (SPA) con HTML5, CSS3 y Vanilla JavaScript (`index.html`), más el solucionador Kociemba local (`vendor/cubejs/`).
 
 ---
 
@@ -41,11 +41,19 @@ Proveer una herramienta web interactiva que permita a cualquier usuario modelar 
 - **Auto-guardado en Navegador:** Cada cambio en el diseño, dimensiones, zoom o movimientos se serializa automáticamente en `localStorage` para restaurar el estado exacto al volver a abrir la página.
 - **Exportación/Importación Manual:** Botón **Guardar Archivo** para descargar el estado completo en formato `.json` y botón **Cargar Archivo** para restaurar diseños previamente guardados en el dispositivo.
 
-### RF-06: Flujo "Terminar", Bandeja de Fichas Rotatorias y Solucionador
-1. **Activación:** Al hacer clic en el botón **Terminar**, se bloquea el modo de edición y se abre una pantalla dedicada de configuración de estado mezclado.
-2. **Tablero Vacío y Bandeja:** Muestra las 6 caras del cubo vacías y una bandeja inferior con todas las fichas ($6 \times N^2$) extraídas del diseño del usuario.
-3. **Colocación y Rotación de Fichas:** El usuario selecciona una ficha de la bandeja, puede **rotarla en pasos de 90°** (`0°`, `90°`, `180°`, `270°`) antes o después de colocarla para hacer coincidir la orientación exacta del dibujo en su cubo físico, y la inserta en la casilla correspondiente con un clic.
-4. **Resolución Paso a Paso:** Incluye un botón para copiar directamente el estado mezclado actual y un motor de solución que guía al usuario movimiento por movimiento (`Anterior` / `Siguiente Paso`) con notación estándar y descripción geográfica.
+### RF-06: Solucionador automático desde la vista 3D
+1. **Activación:** Al hacer clic en el botón **Resolver y visualizar en 3D** del encabezado, se toma automáticamente el estado actual de las seis caras visibles.
+2. **Resolución Automática e Híbrida:**
+   - Si el tablero coincide con el estado actual del cubo, invierte el historial registrado de giros. La inversión resuelve mezclas conocidas de 2×2 a 40×40 y conserva los diseños de pixel art.
+   - Si el estado fue armado manualmente y no coincide con el estado actual, usa Kociemba (`cubejs` 1.3.2) para calcular soluciones de cubos estándar 2×2 o 3×3.
+   - Para un 2×2 manual, cada cara del diseño base debe tener un color sólido y distinto; los colores se usan para identificar los seis centros virtuales del cubo equivalente 3×3.
+   - Para un 3×3 manual, cada ficha debe ser de color sólido. El color de cada centro identifica su cara y cada color debe aparecer nueve veces.
+   - Los estados incompletos, ilegales o no compatibles se rechazan; no se muestran secuencias genéricas como si fueran soluciones.
+3. **Controles y reproducción:** El solucionador muestra el movimiento actual y su descripción geográfica. El usuario puede ajustar la duración de **150 a 1500 ms por movimiento**, pausar, continuar, avanzar, retroceder y detener la secuencia.
+   - Si todas las fichas son de colores sólidos, cada giro se interpola geométricamente en la vista 3D.
+   - Con pixel art, cada movimiento se aplica al terminar el intervalo configurado para conservar íntegra la ilustración de las fichas.
+4. **Límites:** Los estados armados manualmente con pixel art no se convierten a colores estándar. Tampoco se resuelven manualmente estados 4×4 o mayores; en esos tamaños solo se invierte un historial conocido de giros de la aplicación.
+5. **Inicialización local:** Los archivos de `cubejs` se distribuyen bajo licencia MIT en `vendor/cubejs/`. Las tablas de Kociemba se inicializan al primer uso del solucionador manual y no requieren una conexión de red.
 
 ---
 

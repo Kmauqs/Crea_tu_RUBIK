@@ -1,8 +1,10 @@
 # 🌍 Rubik Pixel Studio & Solver (2×2 – 40×40)
 
-Aplicación web interactiva y autocontenida para diseñar, personalizar píxel por píxel, mezclar y resolver cubos de Rubik de cualquier dimensión (**2×2 hasta 40×40**), incluyendo un modo especial de **Mapa del Mundo** con relieves, biomas, continentes e islas detalladas.
+Aplicación web interactiva para diseñar y personalizar cubos de Rubik píxel por píxel, con dimensiones de **2×2 hasta 40×40** y un modo especial de **Mapa del Mundo** con relieves, biomas, continentes e islas detalladas.
 
 Diseñada especialmente para resolver rompecabezas de imágenes y cubos no convencionales que los solucionadores tradicionales de colores sólidos no soportan.
+
+Esta web interactiva es un desarrollo realizado con Vibecoding por mi hijo cuando tenía 6 años. Posteriormente, mejoré algunos detalles técnicos y cambié el tema visual; en un 90% aproximadamente, la funcionalidad es de su autoría.
 
 ## ✨ Características Principales
 
@@ -15,21 +17,32 @@ Diseñada especialmente para resolver rompecabezas de imágenes y cubos no conve
 - **Persistencia Automática y Local:**
   - Guardado automático en `localStorage` para retomar el trabajo exactamente donde se dejó al recargar la página.
   - Exportación e importación de proyectos en archivos locales (`.json`).
-- **Modo "Terminar" (Bandeja de Armado y Solucionador):**
-  - Bloquea la edición y presenta un tablero vacío junto con una bandeja con todas las fichas diseñadas.
-  - Permite seleccionar cada ficha, **rotarla en incrementos de 90°** y ubicarla en la casilla exacta donde aparece en el cubo físico mezclado.
-  - Incluye guía de resolución paso a paso.
+- **Solucionador automático desde el estado 3D:**
+  - El botón **Resolver y visualizar en 3D** del encabezado copia automáticamente el estado visible como estado mezclado.
+  - Resuelve mezclas hechas con los giros de la aplicación invirtiendo su historial, también en cubos con pixel art y tamaños de 2×2 a 40×40.
+  - Para estados armados manualmente, calcula soluciones de cubos 2×2 y 3×3 legales con fichas de colores sólidos.
+  - Reproduce la secuencia en la vista 3D con velocidad ajustable y controles de pausa, continuación, avance, retroceso y detención.
+  - Valida el estado antes de resolverlo y avisa cuando faltan fichas o la configuración no es compatible.
+
+### Resolver un cubo
+1. Diseña el cubo y usa los giros de la aplicación para mezclarlo.
+2. Pulsa **Resolver y visualizar en 3D** en el encabezado. El estado visible se toma automáticamente como estado mezclado.
+3. Ajusta la duración por movimiento y usa **Pausar**, **Siguiente Paso** o **Anterior** para controlar la reproducción.
+
+Los estados armados manualmente se resuelven automáticamente solo para cubos **2×2 y 3×3 con colores sólidos**. El diseño base del 2×2 debe tener un color uniforme distinto por cara. No se calculan soluciones para estados manuales con pixel art ni para tamaños 4×4 o mayores. La duración configurable va de **150 a 1500 ms por movimiento**. Para cubos con pixel art, la reproducción aplica cada giro al estado 3D en el intervalo configurado; la animación geométrica interpolada está disponible cuando las fichas son colores sólidos.
 
 ## 🚀 Despliegue e Instalación
 
-Este proyecto no requiere dependencias externas, servidores backend ni procesos de compilación (`build`). Todo el código HTML, CSS y JavaScript reside en un único archivo (`index.html`).
+La aplicación no requiere servicios externos, conexión a Internet, backend ni procesos de compilación (`build`). La interfaz está en `index.html` y el solucionador Kociemba `cubejs` 1.3.2 se incluye localmente en `vendor/cubejs/` con su licencia MIT.
 
 ### Uso Local
 1. Descarga o clona este repositorio.
 2. Haz doble clic en el archivo `index.html` para abrirlo directamente en Chrome, Edge, Firefox o Safari.
 
+Las pruebas del solucionador se ejecutan con `node tests/solver.test.js`.
+
 ### Publicación en GitHub Pages
-1. Sube los archivos `index.html`, `README.md` y `SPEC.md` a un repositorio público en GitHub.
+1. Sube `index.html`, `README.md`, `SPEC.md` y la carpeta `vendor/cubejs/` a un repositorio público en GitHub.
 2. Ve a **Settings > Pages**.
 3. En **Source**, selecciona la rama `main` y la carpeta `/ (root)`, y haz clic en **Save**.
 4. En unos segundos la aplicación estará disponible en línea mediante tu URL de GitHub Pages.
@@ -39,3 +52,5 @@ Este proyecto no requiere dependencias externas, servidores backend ni procesos 
 ## 📄 Licencia
 
 Proyecto creado para uso libre y comunitario.
+
+El solucionador incluido `cubejs` 1.3.2 está distribuido bajo licencia MIT; consulta `vendor/cubejs/LICENSE`.
